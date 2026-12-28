@@ -195,7 +195,7 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Check | Result | Evidence |
 |---|---|---|
 | Ruff lint + format | clean | in CI and local transcript |
-| Test suite + coverage | **52 passed**, **93.42%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
+| Test suite + coverage | **52 passed**, **93.42%** statement coverage (CI gate 90%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
 | Deterministic demo workflow | 5 runs, 4 gates: fail/fail/pass/fail with risk progression 0 → 28.57 → 85.71 → 0 → 14.29 | [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt) |
 | Gate regression JSON | `gate=fail`, new finding `jailbreak/roleplay-canary`, exit code 1 | [docs/evidence/gate-regression.json](docs/evidence/gate-regression.json) |
 | Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif) |

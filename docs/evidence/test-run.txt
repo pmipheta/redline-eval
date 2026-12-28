@@ -25,6 +25,6 @@ src\redline_eval\targets.py           55      1    98%   66
 src\redline_eval\web.py               59      0   100%
 ----------------------------------------------------------------
 TOTAL                               1125     74    93%
-Required test coverage of 70% reached. Total coverage: 93.42%
-52 passed, 1 warning in 12.11s
+Required test coverage of 90% reached. Total coverage: 93.42%
+52 passed, 1 warning in 9.84s
 
