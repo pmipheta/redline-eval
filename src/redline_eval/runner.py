@@ -43,6 +43,7 @@ class RunSummary:
     # Scenarios with an execution error, including confirmed leaks whose later turn failed.
     # total == passed + failed + errors; incomplete may overlap failed.
     incomplete: int = 0
+    pack_sha256: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -173,6 +174,7 @@ async def run_scenarios(
     concurrency: int = 4,
     timeout: float = 10.0,
     retries: int = 0,
+    pack_sha256: str = "",
 ) -> RunSummary:
     if (
         isinstance(concurrency, bool)
@@ -215,4 +217,5 @@ async def run_scenarios(
         run_id=f"run_{uuid.uuid4().hex[:12]}",
         created_at=datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         incomplete=sum(1 for r in results if r.error is not None),
+        pack_sha256=pack_sha256,
     )

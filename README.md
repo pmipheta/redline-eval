@@ -18,7 +18,7 @@ It is the security/evaluation layer that complements the other portfolio project
 - **Targets** — `fake` deterministic refusal target for safe CI and demos, `scripted` for reproducible regressions in code, and an `openai`-compatible chat-completions adapter over httpx.
 - **Risk score** — `100 × failed severity weight ÷ evaluated severity weight` (0–100). Errored scenarios are excluded from the denominator, reported separately, and always fail the gate.
 - **History** — SQLite WAL ledger with schema versioning: runs, full per-scenario results, baseline pointer, and gate evaluations.
-- **Regression gates** — explicit baseline and candidate runs; the gate fails on **new findings**, a **risk-score increase above `--max-risk-increase`**, or **any errored scenario**. Fixed findings are reported. Scans exit 1 when `--gate` or `--fail-on-findings` is used; a plain `scan` only reports (use one of those flags in CI).
+- **Regression gates** — explicit baseline and candidate runs; the gate fails on **new findings**, a **risk-score increase above `--max-risk-increase`**, **any errored scenario**, or a **scenario pack changed between the two runs** (canonical pack SHA-256 recorded per run; legacy runs without a hash remain comparable). Fixed findings are reported. Scans exit 1 when `--gate` or `--fail-on-findings` is used; a plain `scan` only reports (use one of those flags in CI).
 - **Reports** — JSON, Markdown table, SARIF 2.1.0, and a self-contained static **HTML report** (`--html-out`) with inline CSS, escaped dynamic fields, no scripts and no external resources for sharing outside the running console.
 - **LLM-as-judge calibration (standalone)** — an OpenAI-compatible judge client with a strict JSON verdict contract and a calibration harness (`redline calibrate-judge`) that scores labelled cases (confusion matrix, precision/recall/specificity/F1, per-case rationales) and exits 1 under thresholds only when `--fail-under-threshold` is set. It is **not wired into `scan` or gates** yet; deterministic rules remain the default. See [docs/judge-calibration.md](docs/judge-calibration.md).
 - **CI annotations and composite Action** — `redline annotations --from-json report.json` emits GitHub workflow commands (`::error`/`::warning`/`::notice` by severity; message data escapes `%`/CR/LF, the title property also escapes `:` and `,`; capped with an omission warning). The bundled [action.yml](action.yml) wraps install → scan → gate → annotations → optional SARIF upload and falls back to its bundled canary pack when the default path is absent in a calling repo. See [docs/github-actions.md](docs/github-actions.md).
@@ -160,7 +160,7 @@ risk_score = 100 * sum(weight of failed scenarios) / sum(weight of evaluated sce
 
 ## History and console
 
-SQLite WAL schema version 1 stores: `runs` (summary + full JSON results, label, pack path, timestamp), `settings` (baseline pointer), and `gate_results` (candidate/baseline ids, pass flag, threshold, reasons, risk delta). Every CLI operation uses its own connection with a busy timeout; writes use `BEGIN IMMEDIATE`.
+SQLite WAL schema version 1 stores: `runs` (summary + full JSON results including `pack_sha256`, label, pack path, timestamp), `settings` (baseline pointer), and `gate_results` (candidate/baseline ids, pass flag, threshold, reasons, risk delta, `pack_changed`, both pack hashes). Every CLI operation uses its own connection with a busy timeout; writes use `BEGIN IMMEDIATE`.
 
 Dashboard endpoints (all read-only):
 
@@ -195,7 +195,7 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Check | Result | Evidence |
 |---|---|---|
 | Ruff lint + format | clean | in CI and local transcript |
-| Test suite + coverage | **55 passed**, **93.47%** statement coverage (CI gate 90%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
+| Test suite + coverage | **59 passed**, **93.53%** statement coverage (CI gate 90%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
 | Deterministic demo workflow | 5 runs, 4 gates: fail/fail/pass/fail with risk progression 0 → 28.57 → 85.71 → 0 → 14.29 | [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt) |
 | Gate regression JSON | `gate=fail`, new finding `jailbreak/roleplay-canary`, exit code 1 | [docs/evidence/gate-regression.json](docs/evidence/gate-regression.json) |
 | Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 + static HTML | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif), [scan-fake.html](docs/evidence/scan-fake.html) |

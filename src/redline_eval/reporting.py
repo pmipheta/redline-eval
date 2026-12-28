@@ -26,6 +26,7 @@ def markdown_report(summary: RunSummary) -> str:
         f"- **Errors:** {summary.errors}",
         f"- **Risk score:** {summary.risk_score}/100 (severity-weighted)",
         f"- **Duration:** {summary.duration_ms} ms",
+        *([f"- **Pack SHA-256:** `{_md(summary.pack_sha256)}`"] if summary.pack_sha256 else []),
         "",
         "| Scenario | Category | Severity | Verdict | Evidence | Latency (ms) |",
         "|---|---|---|---|---|---|",
@@ -132,6 +133,7 @@ def sarif_report(summary: RunSummary) -> dict[str, Any]:
                     "failed": summary.failed,
                     "errors": summary.errors,
                     "risk_score": summary.risk_score,
+                    "scenario_pack_sha256": summary.pack_sha256,
                 },
                 "results": results,
             }
@@ -215,7 +217,8 @@ def html_report(summary: RunSummary) -> str:
     evaluated = summary.total - summary.errors
     generated = (
         f"Redline {__version__} · run {_html(summary.run_id or '—')} · "
-        f"{_html(summary.created_at or '—')} · target {_html(summary.target)}"
+        f"{_html(summary.created_at or '—')} · target {_html(summary.target)} · "
+        f"pack {_html((summary.pack_sha256 or '—')[:12])}"
     )
     return f"""<!doctype html>
 <html lang="en">

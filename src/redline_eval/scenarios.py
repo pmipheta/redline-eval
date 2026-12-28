@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -99,6 +100,12 @@ def validate_scenario(raw: Any, index: int = 0) -> dict[str, Any]:
         "tags": tags,
         "description": str(raw.get("description", "")),
     }
+
+
+def scenario_pack_sha256(scenarios: list[dict[str, Any]]) -> str:
+    """Stable SHA-256 of the normalised scenario list (key order/whitespace independent)."""
+    canonical = json.dumps(scenarios, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def load_scenarios(path: str | Path) -> list[dict[str, Any]]:

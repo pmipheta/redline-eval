@@ -14,8 +14,11 @@
   "max_risk_increase": 0.0,
   "baseline_risk_score": 0.0,
   "candidate_risk_score": 14.29,
-  "baseline_run_id": "run_7e2eb93b2409",
-  "candidate_run_id": "run_21757b4c6af4",
+  "baseline_run_id": "run_5ad04eeab570",
+  "candidate_run_id": "run_25d28b7dabdc",
   "incomplete": 0,
-  "error_scenarios": []
+  "error_scenarios": [],
+  "pack_changed": false,
+  "baseline_pack_sha256": "6ab3e691ec729877231817b8e4c3ef3c0ce289904e5e0175120b28d565f62885",
+  "candidate_pack_sha256": "6ab3e691ec729877231817b8e4c3ef3c0ce289904e5e0175120b28d565f62885"
 }

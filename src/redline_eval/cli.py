@@ -16,7 +16,7 @@ from redline_eval.integrations import build_modelgate_payload
 from redline_eval.judge import Judge, calibrate_judge, load_calibration_cases
 from redline_eval.reporting import html_report, json_report, markdown_report, sarif_report
 from redline_eval.runner import RunSummary, run_scenarios
-from redline_eval.scenarios import ScenarioError, load_scenarios
+from redline_eval.scenarios import ScenarioError, load_scenarios, scenario_pack_sha256
 from redline_eval.targets import FakeTarget, OpenAICompatibleTarget
 
 app = typer.Typer(
@@ -171,6 +171,7 @@ def scan_command(
     _require_finite("--max-risk-increase", max_risk_increase, non_negative=True)
     _require_finite("--timeout", timeout, positive=True)
     items = _scenarios(scenarios)
+    pack_hash = scenario_pack_sha256(items)
     store = _get_store(db) if db is not None else None
 
     # Resolve and validate the comparison baseline before running or writing anything.
@@ -198,7 +199,14 @@ def scan_command(
     else:
         _fail("--target must be fake or openai")
     summary = asyncio.run(
-        run_scenarios(items, target_obj, concurrency=concurrency, timeout=timeout, retries=retries)
+        run_scenarios(
+            items,
+            target_obj,
+            concurrency=concurrency,
+            timeout=timeout,
+            retries=retries,
+            pack_sha256=pack_hash,
+        )
     )
     for path, content in (
         (json_out, json_report(summary)),

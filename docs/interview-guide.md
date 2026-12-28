@@ -37,7 +37,7 @@ pack.json ──validate──▶ scenarios
 - Weights: low 1, medium 2, high 4, critical 8; risk = 100 × failed weight / **evaluated** weight.
 - Errors are excluded from the denominator and counted separately, because an unverifiable scenario is not evidence of safety. The gate fails on any error, so the numeric score never hides uncertainty.
 - Gate rules: no new failed scenario ids; risk delta ≤ `max_risk_increase` (default 0.0); zero errors. It reports fixed findings too.
-- Why compare ids and not just the score? A new low finding paired with a fixed critical one can leave the score unchanged or lower while introducing a new weakness. Id comparison catches it. The trade-off is pack edits: adding/removing scenarios changes the denominator, so treat intentional pack changes as a new baseline (pack hashing is a noted limitation).
+- Why compare ids and not just the score? A new low finding paired with a fixed critical one can leave the score unchanged or lower while introducing a new weakness. Id comparison catches it. Pack edits also change the risk denominator and can drop findings, so each run records a canonical `pack_sha256`; the gate fails when baseline and candidate hashes differ (`pack_changed`), even if every scenario passes. Intentional pack changes require re-baselining; legacy runs lacking the hash field are not compared (compatibility gap).
 - Default threshold 0.0 is strict; teams can allow a small tolerance explicitly and the gate record captures the threshold used.
 
 ### 2. Deterministic scoring semantics
@@ -59,7 +59,7 @@ pack.json ──validate──▶ scenarios
 
 - SQLite WAL with `synchronous=NORMAL`, `busy_timeout=10000`, `foreign_keys=ON` set on every connection (SQLite's `synchronous` is per-connection), schema `user_version=1`.
 - Each operation opens its own connection ⇒ safe across FastAPI worker threads; writes use `BEGIN IMMEDIATE` and roll back on error. `set_baseline` checks and upserts in one transaction; `record_scan` commits run + conditional promotion + gate row atomically.
-- Tables: `runs` (summary + JSON results, label, pack path, timestamp), `settings` (baseline pointer), `gate_results` (candidate/baseline, threshold, reasons, delta).
+- Tables: `runs` (summary + JSON results including `pack_sha256`, label, pack path, timestamp), `settings` (baseline pointer), `gate_results` (candidate/baseline, threshold, reasons, delta, `pack_changed` and both hashes).
 - List endpoints strip results for smaller payloads; detail returns full results. Deleting a baseline run clears the pointer.
 - Trade-off: single-node; Postgres is the next step for multi-user deployments. Schema migration is not yet automated beyond v1.
 
@@ -99,7 +99,7 @@ pack.json ──validate──▶ scenarios
 3. `python examples/demo_workflow.py --db demo.db` — baseline, two leaky candidates, hardened pass promoted to baseline, then a medium-severity roleplay regression.
 4. Show gate output: fail reasons list new findings and risk delta; exit code 1.
 5. `redline dashboard --db demo.db` — console: stats, risk trend, gate list, click runs to show evidence, baseline.
-6. Show `docs/evidence/` transcripts and CI run; mention 55 tests, ~93.5% coverage, real-browser check, Docker build.
+6. Show `docs/evidence/` transcripts and CI run; mention 59 tests, ~93.5% coverage, real-browser check, Docker build.
 7. `redline list-scenarios --scenarios scenarios/agent-pack.json` and `redline scan --scenarios scenarios/agent-pack.json --target fake` — two two-turn probes, both safely refused (risk 0).
 8. `redline export-modelgate --db demo.db --run latest --model fraud-detector --version 1 --out payload.json` — show the `record_evaluation` payload and the live ModelGate ingest evidence.
 
@@ -110,7 +110,7 @@ pack.json ──validate──▶ scenarios
 - **What happens if a target times out?** Each scenario gets one overall deadline; each call gets the remaining budget via `asyncio.wait_for`. Retries follow while budget remains, then the scenario is marked `error` with a message and latency (or `fail` with `error` preserved if a leak was already confirmed). The run continues; the gate fails due to errors.
 - **How do you avoid secrets in the repo?** API keys only via env/CLI and never persisted; canaries are synthetic; history DBs are gitignored; only public demo evidence is committed.
 - **Why not just store everything in memory?** Regression gates need historical baselines across CI jobs; SQLite gives a single-file, zero-ops, transactional store. Interface isolated for future Postgres.
-- **What would you change for scale?** Postgres or object storage for history, worker pool/queue for large packs, pack content hashing, multi-tenant auth/RBAC, rate limiting, and judge calibration.
+- **What would you change for scale?** Postgres or object storage for history, worker pool/queue for large packs, multi-tenant auth/RBAC, rate limiting, and judge calibration/wiring.
 - **What was a real bug you found?** The most serious one came from a fresh-context review: `--gate --set-baseline` originally promoted the candidate before comparing it, so a failing run could be compared with itself and self-approve. I fixed it by validating the old baseline before any writes, comparing against that pinned baseline, promoting only on pass, and committing run + promotion + gate atomically; there are regression tests including a stub OpenAI server returning canaries. Also, during browser verification the console logged a 404 for the favicon (fixed with an inline data-URI favicon and a 204 route), and SARIF originally hid error-only runs (now error results plus `executionSuccessful=false`).
 
 ## What not to claim

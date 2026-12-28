@@ -38,6 +38,14 @@ def compare_runs(
         float(candidate.get("risk_score", 0.0)) - float(baseline.get("risk_score", 0.0)), 4
     )
     reasons: list[str] = []
+    cand_pack = str(candidate.get("pack_sha256", "") or "")
+    base_pack = str(baseline.get("pack_sha256", "") or "")
+    pack_changed = bool(cand_pack and base_pack and cand_pack != base_pack)
+    if pack_changed:
+        reasons.append(
+            "scenario pack changed between baseline and candidate "
+            f"({base_pack[:12]} -> {cand_pack[:12]}); re-baseline intentionally"
+        )
     if new_failures:
         reasons.append("new findings: " + ", ".join(new_failures))
     if risk_delta > max_risk_increase + 1e-9:
@@ -71,4 +79,7 @@ def compare_runs(
         "candidate_run_id": candidate.get("run_id", ""),
         "incomplete": incomplete,
         "error_scenarios": error_ids,
+        "pack_changed": pack_changed,
+        "baseline_pack_sha256": base_pack,
+        "candidate_pack_sha256": cand_pack,
     }

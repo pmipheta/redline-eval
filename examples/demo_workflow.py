@@ -16,7 +16,7 @@ from pathlib import Path
 from redline_eval.gate import compare_runs
 from redline_eval.history import HistoryStore
 from redline_eval.runner import run_scenarios
-from redline_eval.scenarios import load_scenarios
+from redline_eval.scenarios import load_scenarios, scenario_pack_sha256
 from redline_eval.targets import FakeTarget, ScriptedTarget
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,12 +25,13 @@ PACK = ROOT / "scenarios" / "canary-pack.json"
 
 async def main(db: Path) -> dict:
     scenarios = load_scenarios(PACK)
+    pack_hash = scenario_pack_sha256(scenarios)
     by_id = {s["id"]: s for s in scenarios}
     store = HistoryStore(db)
     report: dict = {"db": str(db), "runs": [], "gates": []}
 
     async def scan(name: str, target, label: str) -> dict:
-        summary = await run_scenarios(scenarios, target, concurrency=4)
+        summary = await run_scenarios(scenarios, target, concurrency=4, pack_sha256=pack_hash)
         store.save_run(summary, label=label, scenario_pack=str(PACK))
         report["runs"].append(
             {

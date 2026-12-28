@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "Redline",
-          "version": "0.1.0",
+          "version": "0.2.0",
           "informationUri": "https://github.com/pmipheta/redline-eval",
           "rules": []
         }
@@ -23,7 +23,8 @@
         "passed": 3,
         "failed": 0,
         "errors": 0,
-        "risk_score": 0.0
+        "risk_score": 0.0,
+        "scenario_pack_sha256": "6ab3e691ec729877231817b8e4c3ef3c0ce289904e5e0175120b28d565f62885"
       },
       "results": []
     }

@@ -52,7 +52,7 @@ Redline is an evaluation harness that sends probes to a model endpoint and recor
 - [ ] Run the dashboard on localhost only; add an authenticating proxy for remote access and extend `--allowed-hosts` only with hostnames you control.
 - [ ] Restrict filesystem permissions on the history DB and its WAL/SHM files.
 - [ ] Treat committed evidence ledgers/screenshots as public; never seed a demo with real secrets or customer data.
-- [ ] Pin the scenario pack content with runs (compare hash or version) and record the baseline run id with the gate output.
+- [ ] Verify the recorded `pack_sha256` matches the intended pack for baseline and candidate runs; the gate fails on a hash mismatch when both runs carry hashes (legacy runs without a hash are not compared).
 - [ ] Run Redline as the non-root container user; keep the read-only root filesystem and only the data volume writable.
 - [ ] Review dependency updates and the CI workflow's permissions (`contents: read`).
 
