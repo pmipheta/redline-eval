@@ -1,16 +1,18 @@
-﻿=== REDLINE DOCKER VERIFICATION (final code; review hardening + multi-turn) ===
-BUILD_EXIT=0 IMAGE_ID=sha256:47cb9f28a01e298a6fa28e7f941f345276f3182e289b4c8ae2203b7ea81df8d5
+﻿=== REDLINE DOCKER VERIFICATION (commit eb0403f; final code) ===
+BUILD_EXIT=0 IMAGE_ID=sha256:b76230b00bec6a00421fafceef0bba66d1b8d6a3d797f953c59d509df84f1517
 IMAGE_VERSION=redline 0.1.0
-CONTAINER_ID=ccd76e564f99bd46961f00352e44c5a80c5ca6a36add9582684637274067854a
+CONTAINER_ID=c3805c7eb2dd1d5a03c40bcbe4af40b230b5137e8594189d0a72f92ab520b40a
 CONTAINER_HEALTH=True
 CONTAINER_UID=10001
-CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_bdbd53231cd4 | baseline=run_bdbd53231cd4
+CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_48ad5c7f9939 | baseline=run_48ad5c7f9939
 SCAN_EXIT=0
-CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_880ee69547a5 | baseline=run_880ee69547a5 | gate=pass candidate=run_880ee69547a5 baseline=run_bdbd53231cd4 new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
+CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_83613d70660d | baseline=run_83613d70660d | gate=pass candidate=run_83613d70660d baseline=run_48ad5c7f9939 new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
 GATE_EXIT=0
-CONTAINER_MULTITURN=target=fake total=2 passed=2 failed=0 errors=0 risk=0.0 | run_id=run_5e2bddf0df6e
+CONTAINER_MULTITURN=target=fake total=2 passed=2 failed=0 errors=0 risk=0.0 | run_id=run_cab02a3cc6de
 MULTITURN_EXIT=0
-API_RUN_COUNT=3 BASELINE=run_880ee69547a5 GATES_TOTAL=1 GATES_FAILED=0 LATEST_INCOMPLETE=0
+CONTAINER_EXPORT=modelgate_payload tool=record_evaluation model=fraud-detector version=1 risk=0.0 gate=pass source=snapshot out=/tmp/modelgate-eval.json
+EXPORT_EXIT=0
+API_RUN_COUNT=3 BASELINE=run_83613d70660d GATES_TOTAL=1 GATES_FAILED=0 LATEST_INCOMPLETE=0
 UI_STATUS=200 UI_HAS_REDLINE=True UI_CSP=True
 METRICS_HAS_RUNS_3=True METRICS_HAS_GATES_1=True METRICS_HAS_INCOMPLETE_0=True
 CONTAINER_HOST_GUARD=REJECTED status=400
