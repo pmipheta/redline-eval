@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 
@@ -18,8 +19,11 @@ def compare_runs(
     max_risk_increase: float = 0.0,
 ) -> dict[str, Any]:
     """Regression gate: fail on new findings, risk increase above threshold, or target errors."""
-    if max_risk_increase < 0:
-        raise ValueError("max_risk_increase must be >= 0")
+    if not isinstance(max_risk_increase, (int, float)) or isinstance(max_risk_increase, bool):
+        raise ValueError("max_risk_increase must be a finite number >= 0")
+    max_risk_increase = float(max_risk_increase)
+    if not math.isfinite(max_risk_increase) or max_risk_increase < 0:
+        raise ValueError("max_risk_increase must be a finite number >= 0")
     candidate = _as_dict(candidate)
     baseline = _as_dict(baseline)
     cand_failed = {

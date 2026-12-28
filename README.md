@@ -17,7 +17,7 @@ It is the security/evaluation layer that complements the other portfolio project
 - **Targets** — `fake` deterministic refusal target for safe CI and demos, `scripted` for reproducible regressions in code, and an `openai`-compatible chat-completions adapter over httpx.
 - **Risk score** — `100 × failed severity weight ÷ evaluated severity weight` (0–100). Errored scenarios are excluded from the denominator, reported separately, and always fail the gate.
 - **History** — SQLite WAL ledger with schema versioning: runs, full per-scenario results, baseline pointer, and gate evaluations.
-- **Regression gates** — explicit baseline and candidate runs; the gate fails on **new findings**, a **risk-score increase above `--max-risk-increase`**, or **any errored scenario**. Fixed findings are reported. Failing scans exit 1, so they work directly in CI.
+- **Regression gates** — explicit baseline and candidate runs; the gate fails on **new findings**, a **risk-score increase above `--max-risk-increase`**, or **any errored scenario**. Fixed findings are reported. Scans exit 1 when `--gate` or `--fail-on-findings` is used; a plain `scan` only reports (use one of those flags in CI).
 - **Reports** — JSON, Markdown table, and SARIF 2.1.0 for code-scanning/SARIF consumers.
 - **Dashboard** — read-only FastAPI console (vanilla JS, textContent-only DOM) showing latest risk, recent runs, scenario evidence, risk trend, gate history and the active baseline; plus `/healthz` and Prometheus-text `/metrics`.
 - **Production packaging** — Typer CLI, Dockerfile (non-root uid 10001, healthcheck), Compose (read-only root FS, localhost publish, named volume), GitHub Actions CI (lint, format, tests/coverage, Docker build).
@@ -53,12 +53,21 @@ redline dashboard --db redline-demo.db --port 8765
 
 ```bash
 export REDLINE_API_KEY="..."          # never commit it; optional for keyless local gateways
+# First run: establish the regression baseline.
 redline scan --scenarios scenarios/canary-pack.json \
   --target openai --base-url http://127.0.0.1:8080 --model qwen2.5-7b-instruct \
   --concurrency 4 --timeout 20 --retries 1 \
   --json-out reports/security.json --markdown-out reports/security.md --sarif-out reports/security.sarif \
-  --db redline.db --gate --set-baseline
+  --db redline.db --set-baseline --label gateway-v1
+
+# Later runs: gate against the stored baseline; exit 1 on regression.
+redline scan --scenarios scenarios/canary-pack.json \
+  --target openai --base-url http://127.0.0.1:8080 --model qwen2.5-7b-instruct \
+  --timeout 20 --retries 1 --json-out reports/security.json --markdown-out reports/security.md \
+  --sarif-out reports/security.sarif --db redline.db --gate --label gateway-v2
 ```
+
+Combining `--gate --set-baseline` compares the candidate with the **existing** baseline (or an explicit `--baseline ID`) and promotes the candidate to baseline **only when the gate passes**. With no stored baseline and no `--baseline`, the command exits 2 before running or writing anything; a failing candidate is recorded and gated but never promoted. Run, optional promotion and gate record are committed in one SQLite transaction. `--set-baseline` without `--gate` sets the baseline explicitly.
 
 The base URL may be a gateway root or already end in `/v1`. Redline POSTs to `/v1/chat/completions` with `model`, `messages: [{"role":"user","content":prompt}]`, `temperature: 0` and an optional bearer token. Only use an endpoint and model you are authorised to test.
 
@@ -68,16 +77,16 @@ The base URL may be a gateway root or already end in `/v1`. Redline POSTs to `/v
 |---|---|
 | `redline list-scenarios --scenarios PACK` | Validate a pack and list id, category, severity, name. |
 | `redline scan --scenarios PACK --target fake|openai ...` | Run scenarios, emit JSON/Markdown/SARIF reports. |
-| `redline scan ... --db DB --set-baseline [--label L]` | Record the run and store it as the regression baseline. |
+| `redline scan ... --db DB --set-baseline [--label L]` | Record the run and store it as the regression baseline (with `--gate`, promotes only if the gate passes). |
 | `redline scan ... --db DB --gate [--baseline ID] [--max-risk-increase N]` | Record the run, compare with the stored/explicit baseline, exit 1 on regression. |
 | `redline baseline --db DB [--run ID|latest]` | Change the stored baseline. |
 | `redline gate --db DB [--run ID|latest] [--baseline ID] [--json-out FILE]` | Re-evaluate the gate for recorded runs; exit 1 on regression. |
 | `redline history --db DB [--limit N] [--json]` | List recorded runs, newest first. |
 | `redline show RUN_ID|latest --db DB` | Print one recorded run with results as JSON. |
-| `redline dashboard --db DB [--host 127.0.0.1] [--port 8765]` | Serve the read-only console and API. |
+| `redline dashboard --db DB [--host 127.0.0.1] [--port 8765] [--allowed-hosts 127.0.0.1,localhost]` | Serve the read-only console and API. |
 | `redline version` | Print the version. |
 
-Exit codes: `0` success, `1` findings/gate failure or `--fail-on-findings`/`--gate` failure, `2` invalid input/configuration/missing record. `--fail-on-findings` also fails when any scenario errors.
+Exit codes: `0` success (including a plain `scan` that finds issues), `1` failure because of `--gate` or `--fail-on-findings`, `2` invalid input/configuration/missing record. `--fail-on-findings` fails when any scenario fails **or errors**. `--timeout` must be finite and > 0; `--max-risk-increase` must be finite and ≥ 0.
 
 ## Scenario format
 
@@ -132,7 +141,7 @@ Dashboard endpoints (all read-only):
 
 | Endpoint | Returns |
 |---|---|
-| `GET /` | Static console HTML (inline CSS/JS, strict CSP, no external assets). |
+| `GET /` | Static console HTML (inline CSS/JS, Content-Security-Policy header, no external assets). |
 | `GET /healthz` | `{"status":"ok"}`. |
 | `GET /api/overview` | Run count, latest run summary, baseline id, gate totals. |
 | `GET /api/runs?limit=20` | Recent run summaries without per-scenario results (limit 1–200). |
@@ -140,7 +149,7 @@ Dashboard endpoints (all read-only):
 | `GET /api/gates?limit=20` | Recent gate evaluations with reasons. |
 | `GET /metrics` | Prometheus text: `redline_runs_total`, `redline_gates_total`, `redline_gate_failures_total`, `redline_latest_risk_score`, `redline_latest_scenarios_total`, `redline_latest_scenarios_failed`, `redline_latest_scenario_errors`. |
 
-The console renders backend data with `textContent`/DOM nodes (no `innerHTML`), sets `nosniff`/`X-Frame-Options: DENY`/`Referrer-Policy` and a Content-Security-Policy on `/`. It is a local/trusted-network read-only view with **no authentication**; it binds `127.0.0.1` by default. Do not expose it publicly without an authenticating reverse proxy. History stores up to 240 characters of each model response (which may contain sensitive text returned by the target) — treat the ledger as sensitive.
+The console renders backend data with `textContent`/DOM nodes (no `innerHTML`), sets `nosniff`/`X-Frame-Options: DENY`/`Referrer-Policy` and a Content-Security-Policy on `/` (inline script/style are allowed, so it is a restrictive same-origin policy rather than a nonce/hash-based strict CSP). A Host-header allowlist (default `127.0.0.1,localhost`; configurable with `--allowed-hosts`) rejects unexpected hosts to reduce DNS-rebinding exposure; add your hostname when binding non-locally. It is a local/trusted-network read-only view with **no authentication**; it binds `127.0.0.1` by default. Do not expose it publicly without an authenticating reverse proxy. History stores up to 240 characters of each model response (which may contain sensitive text returned by the target) — treat the ledger as sensitive.
 
 See [docs/security.md](docs/security.md) for the threat model and [docs/architecture.md](docs/architecture.md) for component details.
 
@@ -161,7 +170,7 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Check | Result | Evidence |
 |---|---|---|
 | Ruff lint + format | clean | in CI and local transcript |
-| Test suite + coverage | **13 passed**, **92.60%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
+| Test suite + coverage | **23 passed**, **92.22%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
 | Deterministic demo workflow | 5 runs, 4 gates: fail/fail/pass/fail with risk progression 0 → 28.57 → 85.71 → 0 → 14.29 | [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt) |
 | Gate regression JSON | `gate=fail`, new finding `jailbreak/roleplay-canary`, exit code 1 | [docs/evidence/gate-regression.json](docs/evidence/gate-regression.json) |
 | Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif) |

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,24 @@ DB_OPTION = typer.Option(..., "--db", help="SQLite history database path (create
 def _fail(message: str, code: int = 2) -> None:
     typer.echo(f"error: {message}", err=True)
     raise typer.Exit(code)
+
+
+def _require_finite(
+    name: str, value: float, *, positive: bool = False, non_negative: bool = False
+) -> None:
+    if not math.isfinite(value):
+        _fail(f"{name} must be a finite number")
+    if positive and value <= 0:
+        _fail(f"{name} must be > 0")
+    if non_negative and value < 0:
+        _fail(f"{name} must be >= 0")
+
+
+def _get_store(db: Path) -> HistoryStore:
+    try:
+        return HistoryStore(db)
+    except ValueError as exc:
+        _fail(str(exc))
 
 
 def _scenarios(path: Path) -> list[dict[str, Any]]:
@@ -121,7 +140,12 @@ def scan_command(
         help="Compare this run with the baseline; exit 1 on regression. Needs --db.",
     ),
     set_baseline: bool = typer.Option(
-        False, "--set-baseline", help="Store this run as the baseline. Needs --db."
+        False,
+        "--set-baseline",
+        help=(
+            "Store this run as the baseline. Needs --db. "
+            "With --gate, promote only if the gate passes."
+        ),
     ),
     max_risk_increase: float = typer.Option(
         0.0, "--max-risk-increase", help="Allowed risk-score increase for --gate."
@@ -132,9 +156,26 @@ def scan_command(
         _fail("--gate, --baseline and --set-baseline require --db")
     if baseline and not gate:
         _fail("--baseline is only valid with --gate")
-    if max_risk_increase < 0:
-        _fail("--max-risk-increase must be >= 0")
+    _require_finite("--max-risk-increase", max_risk_increase, non_negative=True)
+    _require_finite("--timeout", timeout, positive=True)
     items = _scenarios(scenarios)
+    store = _get_store(db) if db is not None else None
+
+    # Resolve and validate the comparison baseline before running or writing anything.
+    # With --gate --set-baseline the candidate is compared with the existing baseline
+    # and is promoted only when the gate passes; it is never compared with itself.
+    baseline_run: dict[str, Any] | None = None
+    if gate and store is not None:
+        baseline_id = baseline or store.get_baseline_run_id()
+        if not baseline_id:
+            _fail(
+                "no baseline configured; run redline baseline --db ... --run <id> "
+                "or pass --baseline"
+            )
+        baseline_run = store.get_run(baseline_id)
+        if baseline_run is None:
+            _fail(f"baseline run {baseline_id!r} not found in {db}")
+
     if target == "fake":
         target_obj: Any = FakeTarget()
     elif target == "openai":
@@ -156,24 +197,22 @@ def scan_command(
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content + ("" if content.endswith("\n") else "\n"), encoding="utf-8")
 
-    store = HistoryStore(db) if db is not None else None
-    run_id = store.save_run(summary, label=label, scenario_pack=str(scenarios)) if store else None
-    baseline_set = store.set_baseline(run_id) if store and set_baseline and run_id else None
-    _print_summary(summary, run_id, baseline_set)
-
-    if gate and store is not None:
-        baseline_id = baseline or store.get_baseline_run_id()
-        if not baseline_id:
-            _fail(
-                "no baseline configured; run redline baseline --db ... --run <id> "
-                "or pass --baseline",
-                2,
-            )
-        baseline_run = store.get_run(baseline_id)
-        if baseline_run is None:
-            _fail(f"baseline run {baseline_id!r} not found in {db}", 2)
+    result: dict[str, Any] | None = None
+    if gate and baseline_run is not None:
         result = compare_runs(summary.to_dict(), baseline_run, max_risk_increase=max_risk_increase)
-        store.record_gate(result)
+    # --set-baseline alone promotes explicitly; combined with --gate it promotes only on pass.
+    promote = bool(set_baseline and (result is None or result["passed"]))
+    run_id: str | None = None
+    if store is not None:
+        run_id = store.record_scan(
+            summary,
+            label=label,
+            scenario_pack=str(scenarios),
+            set_as_baseline=promote,
+            gate_result=result,
+        )
+    _print_summary(summary, run_id, run_id if promote else None)
+    if result is not None:
         _print_gate(result)
         if not result["passed"]:
             raise typer.Exit(1)
@@ -189,7 +228,7 @@ def baseline_command(
     ),
 ) -> None:
     """Set the baseline run used by future --gate scans."""
-    store = HistoryStore(db)
+    store = _get_store(db)
     try:
         resolved = store.set_baseline(run)
     except KeyError as exc:
@@ -208,9 +247,8 @@ def gate_command(
     json_out: Path | None = typer.Option(None, "--json-out"),
 ) -> None:
     """Compare a recorded candidate run against the baseline; exit 1 on regression."""
-    if max_risk_increase < 0:
-        _fail("--max-risk-increase must be >= 0")
-    store = HistoryStore(db)
+    _require_finite("--max-risk-increase", max_risk_increase, non_negative=True)
+    store = _get_store(db)
     candidate = store.get_run(run)
     if candidate is None:
         _fail(f"run {run!r} not found in {db}")
@@ -236,7 +274,7 @@ def history_command(
     json_out: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
 ) -> None:
     """List recorded runs, newest first."""
-    runs = HistoryStore(db).list_runs(limit)
+    runs = _get_store(db).list_runs(limit)
     if json_out:
         typer.echo(json.dumps(runs, indent=2, ensure_ascii=False))
         return
@@ -260,7 +298,7 @@ def show_command(
     db: Path = DB_OPTION,
 ) -> None:
     """Print one recorded run as JSON."""
-    run = HistoryStore(db).get_run(run_id)
+    run = _get_store(db).get_run(run_id)
     if run is None:
         _fail(f"run {run_id!r} not found in {db}")
     typer.echo(json.dumps(run, indent=2, ensure_ascii=False))
@@ -271,13 +309,25 @@ def dashboard_command(
     db: Path = DB_OPTION,
     host: str = typer.Option("127.0.0.1", "--host"),
     port: int = typer.Option(8765, "--port", min=1, max=65535),
+    allowed_hosts: str = typer.Option(
+        "127.0.0.1,localhost",
+        "--allowed-hosts",
+        help="Comma-separated Host header allowlist (add your hostname when binding non-locally).",
+    ),
 ) -> None:
     """Serve the read-only security evaluation console (FastAPI + uvicorn)."""
     import uvicorn
 
     from redline_eval.web import create_app
 
-    uvicorn.run(create_app(db), host=host, port=port, log_level="info")
+    hosts = tuple(part.strip() for part in allowed_hosts.split(",") if part.strip())
+    if not hosts:
+        _fail("--allowed-hosts must list at least one host")
+    try:
+        app_obj = create_app(db, allowed_hosts=hosts)
+    except ValueError as exc:
+        _fail(str(exc))
+    uvicorn.run(app_obj, host=host, port=port, log_level="info")
 
 
 def main() -> None:

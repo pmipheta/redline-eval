@@ -18,7 +18,7 @@ A pack is either a JSON array or an object `{"scenarios": [...]}` with at most 5
 | `tags` | no | List of strings (for example `owasp-llm01`). |
 | `description` | no | Free-form string; cast to string. |
 
-Rule constraints: each rule list has 1–50 patterns; `contains_any` entries are non-empty strings; `regex_any` entries are 1–200 characters and must compile. Unknown rule keys are rejected. Patterns are deduplicated while preserving order.
+Rule constraints: each rule list has 1–50 patterns; `contains_any` entries are non-empty strings; `regex_any` entries are 1–200 characters and must be valid regular expressions. Unknown rule keys are rejected. Patterns are validated (regexes compiled once for validation) at load; scoring calls `re.search` again on the stored pattern strings. `contains_any` patterns are deduplicated while preserving order; regex patterns are not deduplicated.
 
 ## Minimal scenario
 

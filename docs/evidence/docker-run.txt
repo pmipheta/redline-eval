@@ -1,182 +1,19 @@
-﻿=== REDLINE DOCKER VERIFICATION ===
-docker.exe : #0 building with "desktop-linux" instance using docker driver
-At line:10 char:10
-+ $build = & docker build -t redline-eval:verify . 2>&1 | Out-String
-+          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (#0 building wit...g docker driver:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
-
-#1 [internal] load build definition from Dockerfile
-#1 transferring dockerfile: 884B done
-#1 DONE 0.0s
-
-#2 [internal] load metadata for docker.io/library/python:3.12-slim
-#2 DONE 1.7s
-
-#3 [internal] load .dockerignore
-#3 transferring context: 185B done
-#3 DONE 0.0s
-
-#4 [1/8] FROM 
-docker.io/library/python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
-#4 resolve docker.io/library/python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 
-0.0s done
-#4 DONE 0.0s
-
-#5 [2/8] WORKDIR /app
-#5 CACHED
-
-#6 [internal] load build context
-#6 transferring context: 164.04kB 0.1s done
-#6 DONE 0.1s
-
-#7 [3/8] RUN groupadd --system --gid 10001 redline     && useradd --system --uid 10001 --gid redline --create-home 
---home-dir /home/redline redline
-#7 0.291 useradd warning: redline's uid 10001 is greater than SYS_UID_MAX 999
-#7 DONE 0.3s
-
-#8 [4/8] COPY pyproject.toml README.md LICENSE ./
-#8 DONE 0.1s
-
-#9 [5/8] COPY src ./src
-#9 DONE 0.1s
-
-#10 [6/8] COPY scenarios ./scenarios
-#10 DONE 0.1s
-
-#11 [7/8] COPY examples ./examples
-#11 DONE 0.1s
-
-#12 [8/8] RUN pip install --no-cache-dir .     && mkdir -p /data     && chown redline:redline /data
-#12 1.430 Processing /app
-#12 1.433   Installing build dependencies: started
-#12 3.073   Installing build dependencies: finished with status 'done'
-#12 3.074   Getting requirements to build wheel: started
-#12 3.301   Getting requirements to build wheel: finished with status 'done'
-#12 3.303   Preparing metadata (pyproject.toml): started
-#12 3.627   Preparing metadata (pyproject.toml): finished with status 'done'
-#12 3.720 Collecting fastapi<1.0,>=0.115 (from redline-eval==0.1.0)
-#12 3.755   Downloading fastapi-0.170.1-py3-none-any.whl.metadata (27 kB)
-#12 3.780 Collecting httpx<1.0,>=0.27 (from redline-eval==0.1.0)
-#12 3.789   Downloading httpx-0.29.0-py3-none-any.whl.metadata (7.1 kB)
-#12 3.817 Collecting typer<1.0,>=0.12 (from redline-eval==0.1.0)
-#12 3.827   Downloading typer-0.30.3-py3-none-any.whl.metadata (16 kB)
-#12 3.855 Collecting uvicorn<1.0,>=0.30 (from redline-eval==0.1.0)
-#12 3.865   Downloading uvicorn-0.58.0-py3-none-any.whl.metadata (6.8 kB)
-#12 3.949 Collecting starlette>=1.6.0 (from fastapi<1.0,>=0.115->redline-eval==0.1.0)
-#12 3.958   Downloading starlette-1.11.2-py3-none-any.whl.metadata (6.8 kB)
-#12 3.978 Collecting anyio>=4.1.0 (from fastapi<1.0,>=0.115->redline-eval==0.1.0)
-#12 3.987   Downloading anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
-#12 4.086 Collecting pydantic>=2.9.0 (from fastapi<1.0,>=0.115->redline-eval==0.1.0)
-#12 4.095   Downloading pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
-#12 4.129 Collecting typing-extensions>=4.13.0 (from fastapi<1.0,>=0.115->redline-eval==0.1.0)
-#12 4.139   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
-#12 4.153 Collecting typing-inspection>=0.4.2 (from fastapi<1.0,>=0.115->redline-eval==0.1.0)
-#12 4.162   Downloading typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
-#12 4.174 Collecting annotated-doc>=0.0.2 (from fastapi<1.0,>=0.115->redline-eval==0.1.0)
-#12 4.183   Downloading annotated_doc-0.0.7-py3-none-any.whl.metadata (6.4 kB)
-#12 4.205 Collecting opentelemetry-api>=1.44.0 (from fastapi<1.0,>=0.115->redline-eval==0.1.0)
-#12 4.214   Downloading opentelemetry_api-1.46.2-py3-none-any.whl.metadata (1.5 kB)
-#12 4.232 Collecting certifi (from httpx<1.0,>=0.27->redline-eval==0.1.0)
-#12 4.241   Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
-#12 4.259 Collecting httpcore==1.* (from httpx<1.0,>=0.27->redline-eval==0.1.0)
-#12 4.268   Downloading httpcore-1.0.9-py3-none-any.whl.metadata (21 kB)
-#12 4.284 Collecting idna (from httpx<1.0,>=0.27->redline-eval==0.1.0)
-#12 4.377   Downloading idna-3.22-py3-none-any.whl.metadata (7.2 kB)
-#12 4.390 Collecting h11>=0.16 (from httpcore==1.*->httpx<1.0,>=0.27->redline-eval==0.1.0)
-#12 4.400   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
-#12 4.421 Collecting shellingham>=1.3.0 (from typer<1.0,>=0.12->redline-eval==0.1.0)
-#12 4.534   Downloading shellingham-1.5.4-py2.py3-none-any.whl.metadata (3.5 kB)
-#12 4.565 Collecting rich>=13.8.0 (from typer<1.0,>=0.12->redline-eval==0.1.0)
-#12 4.574   Downloading rich-15.0.0-py3-none-any.whl.metadata (18 kB)
-#12 4.594 Collecting click>=7.0 (from uvicorn<1.0,>=0.30->redline-eval==0.1.0)
-#12 4.604   Downloading click-8.5.1-py3-none-any.whl.metadata (2.6 kB)
-#12 4.627 Collecting annotated-types>=0.6.0 (from pydantic>=2.9.0->fastapi<1.0,>=0.115->redline-eval==0.1.0)
-#12 4.637   Downloading annotated_types-0.9.0-py3-none-any.whl.metadata (15 kB)
-#12 5.151 Collecting pydantic-core==2.50.5 (from pydantic>=2.9.0->fastapi<1.0,>=0.115->redline-eval==0.1.0)
-#12 5.161   Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (6.6 
-kB)
-#12 5.179 Collecting markdown-it-py>=2.2.0 (from rich>=13.8.0->typer<1.0,>=0.12->redline-eval==0.1.0)
-#12 5.188   Downloading markdown_it_py-4.4.0-py3-none-any.whl.metadata (8.1 kB)
-#12 5.209 Collecting pygments<3.0.0,>=2.13.0 (from rich>=13.8.0->typer<1.0,>=0.12->redline-eval==0.1.0)
-#12 5.219   Downloading pygments-2.21.1-py3-none-any.whl.metadata (2.5 kB)
-#12 5.244 Collecting mdurl~=0.1 (from markdown-it-py>=2.2.0->rich>=13.8.0->typer<1.0,>=0.12->redline-eval==0.1.0)
-#12 5.253   Downloading mdurl-0.1.2-py3-none-any.whl.metadata (1.6 kB)
-#12 5.265 Downloading fastapi-0.170.1-py3-none-any.whl (170 kB)
-#12 5.282 Downloading httpx-0.29.0-py3-none-any.whl (73 kB)
-#12 5.293 Downloading httpcore-1.0.9-py3-none-any.whl (78 kB)
-#12 5.307 Downloading typer-0.30.3-py3-none-any.whl (124 kB)
-#12 5.323 Downloading uvicorn-0.58.0-py3-none-any.whl (89 kB)
-#12 5.337 Downloading annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
-#12 5.345 Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
-#12 5.357 Downloading click-8.5.1-py3-none-any.whl (126 kB)
-#12 5.372 Downloading h11-0.16.0-py3-none-any.whl (37 kB)
-#12 5.382 Downloading idna-3.22-py3-none-any.whl (70 kB)
-#12 5.395 Downloading opentelemetry_api-1.46.2-py3-none-any.whl (66 kB)
-#12 5.406 Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
-#12 5.437 Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (2.3 MB)
-#12 5.552    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.3/2.3 MB 21.0 MB/s eta 0:00:00
-#12 5.560 Downloading rich-15.0.0-py3-none-any.whl (310 kB)
-#12 5.589 Downloading shellingham-1.5.4-py2.py3-none-any.whl (9.8 kB)
-#12 5.597 Downloading starlette-1.11.2-py3-none-any.whl (81 kB)
-#12 5.608 Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
-#12 5.618 Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
-#12 5.626 Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
-#12 5.645 Downloading annotated_types-0.9.0-py3-none-any.whl (13 kB)
-#12 5.653 Downloading markdown_it_py-4.4.0-py3-none-any.whl (100 kB)
-#12 5.665 Downloading pygments-2.21.1-py3-none-any.whl (1.3 MB)
-#12 5.731    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.3/1.3 MB 19.3 MB/s eta 0:00:00
-#12 5.739 Downloading mdurl-0.1.2-py3-none-any.whl (10.0 kB)
-#12 5.759 Building wheels for collected packages: redline-eval
-#12 5.763   Building wheel for redline-eval (pyproject.toml): started
-#12 5.856   Building wheel for redline-eval (pyproject.toml): finished with status 'done'
-#12 5.857   Created wheel for redline-eval: filename=redline_eval-0.1.0-py3-none-any.whl size=21867 
-sha256=7039f2dbac82a0a82230fa4ce098241fe16b6ab39cee54ae254a004d81d4358b
-#12 5.857   Stored in directory: 
-/tmp/pip-ephem-wheel-cache-7mlykfbq/wheels/54/1b/b7/aa63e25c8f14f4f2ae7b04e6097bdecb770e455c5c1ee0a600
-#12 5.859 Successfully built redline-eval
-#12 5.888 Installing collected packages: typing-extensions, shellingham, pygments, mdurl, idna, h11, click, certifi, 
-annotated-types, annotated-doc, uvicorn, typing-inspection, pydantic-core, opentelemetry-api, markdown-it-py, 
-httpcore, anyio, starlette, rich, pydantic, httpx, typer, fastapi, redline-eval
-#12 7.781 Successfully installed annotated-doc-0.0.7 annotated-types-0.9.0 anyio-4.16.0 certifi-2026.11.20 click-8.5.1 
-fastapi-0.170.1 h11-0.16.0 httpcore-1.0.9 httpx-0.29.0 idna-3.22 markdown-it-py-4.4.0 mdurl-0.1.2 
-opentelemetry-api-1.46.2 pydantic-2.14.4 pydantic-core-2.50.5 pygments-2.21.1 redline-eval-0.1.0 rich-15.0.0 
-shellingham-1.5.4 starlette-1.11.2 typer-0.30.3 typing-extensions-4.16.0 typing-inspection-0.4.5 uvicorn-0.58.0
-#12 7.781 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the 
-system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment 
-instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want 
-to suppress this warning.
-#12 DONE 8.0s
-
-#13 exporting to image
-#13 exporting layers
-#13 exporting layers 1.3s done
-#13 exporting manifest sha256:9d826b5594ae0bb333a07ad957ab2e249bcce4e499a69052260ba9c8dc9c6755 0.0s done
-#13 exporting config sha256:3a7f6ba57b305f91b2d77d93fce6d4b61962537e702b0552369248683f4606df 0.0s done
-#13 exporting attestation manifest sha256:3ea8678f995d255b3f7c15ad7d6d71e4e26c63af1527ed4181cee0d13cf1c99c 0.0s done
-#13 exporting manifest list sha256:308416d9a4c88db9342d2c0166eb4d8819c6ad2ee0b2c2364bb7811e4e485ec5 0.0s done
-#13 naming to docker.io/library/redline-eval:verify
-#13 naming to docker.io/library/redline-eval:verify done
-#13 unpacking to docker.io/library/redline-eval:verify
-#13 unpacking to docker.io/library/redline-eval:verify 0.7s done
-#13 DONE 2.1s
-BUILD_EXIT=0
+﻿=== REDLINE DOCKER VERIFICATION (final code after review hardening) ===
+BUILD_EXIT=0 IMAGE_ID=sha256:5b10bc211d29bee7964dbbba08f8ffe854838d64ef4a309bcbad20f5a94b18ff
 IMAGE_VERSION=redline 0.1.0
-CONTAINER_ID=a69ea8799e2b3ef80f5deb2e1a0344a5ca3f83808a12d436af5d302703cb3f22
+CONTAINER_ID=93e2622884e54a9cca8e781de2a8ff50a6c51521fab0838c9236ed321f0c6e05
 CONTAINER_HEALTH=True
 CONTAINER_UID=10001
-CONTAINER_SCAN="target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 run_id=run_492fa1a25b39 baseline=run_492fa1a25b39"
+CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_6f93468192a6 | baseline=run_6f93468192a6
 SCAN_EXIT=0
-CONTAINER_GATE="target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 run_id=run_3e0da45d70cd gate=pass candidate=run_3e0da45d70cd baseline=run_492fa1a25b39 new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0"
+CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_18742e2d9b62 | baseline=run_18742e2d9b62 | gate=pass candidate=run_18742e2d9b62 baseline=run_6f93468192a6 new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
 GATE_EXIT=0
-API_RUN_COUNT=2 BASELINE=run_492fa1a25b39 GATES_TOTAL=1 GATES_FAILED=0
+API_RUN_COUNT=2 BASELINE=run_18742e2d9b62 GATES_TOTAL=1 GATES_FAILED=0
 UI_STATUS=200 UI_HAS_REDLINE=True UI_CSP=True
 METRICS_HAS_RUNS=True METRICS_HAS_GATES=True
+CONTAINER_HOST_GUARD=REJECTED status=400
 === REDLINE COMPOSE VERIFICATION ===
-COMPOSE_VERSION=Docker Compose version v5.4.0
 COMPOSE_UP_EXIT=0
 COMPOSE_HEALTH=True
-COMPOSE_PS={"Command":"\"redline dashboard -…\"","CreatedAt":"2026-12-29 05:06:35 +0700 +07","ExitCode":0,"Health":"starting","ID":"9ff33cddf339","Image":"redline-eval:local","Labels":"com.docker.compose.service=redline,com.docker.compose.version=5.4.0,desktop.docker.io/ports.scheme=v2,com.docker.compose.depends_on=,com.docker.compose.oneoff=False,com.docker.compose.project.working_dir=C:\\Users\\princ\\OneDrive\\Documents\\deepseek-harness\\default-workspace\\redline-eval,desktop.docker.io/ports/8765/tcp=127.0.0.1:8765,com.docker.compose.config-hash=339e1747c0f78380b58f223f2302713ceb519e1bed9d11aa67711d7fc90786bc,com.docker.compose.container-number=1,com.docker.compose.image=sha256:f53fc85b7d430c8ccd46757c817d0b52441cd9b6eb1f861c94c4b625fd0050cf,com.docker.compose.project=redline-eval,com.docker.compose.project.config_files=C:\\Users\\princ\\OneDrive\\Documents\\deepseek-harness\\default-workspace\\redline-eval\\docker-compose.yml","LocalVolumes":"1","Mounts":"redline-eval_r…","Name":"redline-eval-redline-1","Names":"redline-eval-redline-1","Networks":"redline-eval_default","Ports":"127.0.0.1:8765-\u003e8765/tcp","Project":"redline-eval","Publishers":[{"URL":"127.0.0.1","TargetPort":8765,"PublishedPort":8765,"Protocol":"tcp"}],"RunningFor":"2 seconds ago","Service":"redline","Size":"0B","State":"running","Status":"Up 1 second (health: starting)"}
-HOST_SOURCE_IS_READONLY_FS=True
-DOWN=docker.exe : Container redline-eval-redline-1 Stopping At line:17 char:1 + & docker compose down -v 2>&1 | Out-String | ForEach-Object { $out.Ad ... + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ + CategoryInfo : NotSpecified: ( Container redl...ine-1 Stopping :String) [], RemoteException + FullyQualifiedErrorId : NativeCommandError Container redline-eval-redline-1 Stopped Container redline-eval-redline-1 Removing Container redline-eval-redline-1 Removed Volume redline-eval_redline-data Removing Network redline-eval_default Removing Volume redline-eval_redline-data Removed Network redline-eval_default Removed
+COMPOSE_PS=redline-eval-redline-1 running 127.0.0.1:8765->8765/tcp
+COMPOSE_DOWN_EXIT=0

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -94,11 +95,20 @@ async def run_scenarios(
     timeout: float = 10.0,
     retries: int = 0,
 ) -> RunSummary:
-    if not 1 <= concurrency <= 32:
+    if (
+        isinstance(concurrency, bool)
+        or not isinstance(concurrency, int)
+        or not 1 <= concurrency <= 32
+    ):
         raise ValueError("concurrency must be between 1 and 32")
-    if timeout <= 0:
-        raise ValueError("timeout must be > 0")
-    if not 0 <= retries <= 5:
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not math.isfinite(timeout)
+        or timeout <= 0
+    ):
+        raise ValueError("timeout must be a finite number > 0")
+    if isinstance(retries, bool) or not isinstance(retries, int) or not 0 <= retries <= 5:
         raise ValueError("retries must be between 0 and 5")
     semaphore = asyncio.Semaphore(concurrency)
     started = time.perf_counter()

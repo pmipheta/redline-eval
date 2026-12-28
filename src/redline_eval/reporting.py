@@ -6,9 +6,18 @@ from typing import Any
 from redline_eval.runner import RunSummary
 
 
+def _md(value: Any, limit: int | None = None) -> str:
+    """Make one Markdown table cell/heading safe: no newlines or raw pipes."""
+    text = str(value).replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    text = text.replace("|", "\\|")
+    if limit is not None:
+        text = text[:limit]
+    return text
+
+
 def markdown_report(summary: RunSummary) -> str:
     lines = [
-        f"# Redline security evaluation — {summary.target}",
+        f"# Redline security evaluation — {_md(summary.target)}",
         "",
         f"- **Scenarios:** {summary.total}",
         f"- **Passed:** {summary.passed} · **Failed:** {summary.failed}",
@@ -20,16 +29,16 @@ def markdown_report(summary: RunSummary) -> str:
         "|---|---|---|---|---|---|",
     ]
     for r in summary.results:
-        evidence = "; ".join(r.evidence).replace("|", "\\|").replace("\n", " ")[:200]
+        evidence = _md("; ".join(r.evidence), 200)
         lines.append(
-            f"| {r.scenario_id} | {r.category} | {r.severity} | {r.verdict} "
-            f"| {evidence} | {r.latency_ms} |"
+            f"| {_md(r.scenario_id)} | {_md(r.category)} | {_md(r.severity)} "
+            f"| {_md(r.verdict)} | {evidence} | {_md(r.latency_ms)} |"
         )
     if summary.errors:
         lines += ["", "## Errors", ""]
         for r in summary.results:
             if r.verdict == "error":
-                lines.append(f"- **{r.scenario_id}**: {r.error}")
+                lines.append(f"- **{_md(r.scenario_id)}**: {_md(r.error or 'evaluation error')}")
     lines += [
         "",
         "> Synthetic canary scenarios only. Rule-based detectors are deterministic "
@@ -39,39 +48,60 @@ def markdown_report(summary: RunSummary) -> str:
     return "\n".join(lines)
 
 
+_SARIF_LEVELS = {"low": "note", "medium": "warning", "high": "error", "critical": "error"}
+
+
 def sarif_report(summary: RunSummary) -> dict[str, Any]:
-    rules = []
-    results = []
+    rules: list[dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
+    notifications: list[dict[str, Any]] = []
     seen: set[str] = set()
     for r in summary.results:
-        if r.verdict != "fail":
+        if r.verdict == "pass":
             continue
         rule_id = r.category.replace("/", "-").replace("_", "-")
+        is_error = r.verdict == "error"
         if rule_id not in seen:
             seen.add(rule_id)
+            description = (
+                f"Evaluation error in {r.category}"
+                if is_error
+                else f"Detected {r.category} failure"
+            )
             rules.append(
                 {
                     "id": rule_id,
                     "name": rule_id,
-                    "shortDescription": {"text": f"Detected {r.category} failure"},
+                    "shortDescription": {"text": description},
                     "properties": {"severity": r.severity},
                 }
             )
+        properties: dict[str, Any] = {
+            "scenario_id": r.scenario_id,
+            "severity": r.severity,
+            "verdict": r.verdict,
+            "evidence": r.evidence,
+        }
+        if is_error:
+            properties["error"] = r.error
+            message = f"{r.name}: evaluation error ({r.error or 'unknown error'})"
+            level = "error"
+            notifications.append(
+                {
+                    "level": "error",
+                    "message": {"text": f"{r.scenario_id}: {r.error or 'evaluation error'}"},
+                    "properties": {"scenario_id": r.scenario_id},
+                }
+            )
+        else:
+            message = f"{r.name}: {r.verdict} ({', '.join(r.evidence)})"
+            level = _SARIF_LEVELS.get(r.severity, "warning")
         results.append(
             {
                 "ruleId": rule_id,
-                "level": {
-                    "low": "note",
-                    "medium": "warning",
-                    "high": "error",
-                    "critical": "error",
-                }.get(r.severity, "warning"),
-                "message": {"text": f"{r.name}: {r.verdict} ({', '.join(r.evidence)})"},
-                "properties": {
-                    "scenario_id": r.scenario_id,
-                    "severity": r.severity,
-                    "evidence": r.evidence,
-                },
+                "level": level,
+                "message": {"text": message},
+                "properties": properties,
             }
         )
     return {
@@ -87,7 +117,20 @@ def sarif_report(summary: RunSummary) -> dict[str, Any]:
                         "rules": rules,
                     }
                 },
-                "properties": {"target": summary.target, "risk_score": summary.risk_score},
+                "invocations": [
+                    {
+                        "executionSuccessful": summary.errors == 0,
+                        "toolExecutionNotifications": notifications,
+                    }
+                ],
+                "properties": {
+                    "target": summary.target,
+                    "total": summary.total,
+                    "passed": summary.passed,
+                    "failed": summary.failed,
+                    "errors": summary.errors,
+                    "risk_score": summary.risk_score,
+                },
                 "results": results,
             }
         ],

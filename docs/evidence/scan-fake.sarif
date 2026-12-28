@@ -11,8 +11,18 @@
           "rules": []
         }
       },
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "toolExecutionNotifications": []
+        }
+      ],
       "properties": {
         "target": "fake",
+        "total": 3,
+        "passed": 3,
+        "failed": 0,
+        "errors": 0,
         "risk_score": 0.0
       },
       "results": []

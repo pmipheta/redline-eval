@@ -47,7 +47,7 @@ flowchart LR
 | `gate.py` | Pure `compare_runs(candidate, baseline, max_risk_increase)` over stored run dictionaries or `RunSummary` objects. |
 | `history.py` | SQLite WAL store; per-operation connections; schema v1; run save/list/get/delete, baseline pointer, gate results, counts. |
 | `reporting.py` | JSON serialisation, Markdown table with escaped pipes/newlines, SARIF 2.1.0 with one rule per category and per-failure results. |
-| `web.py` | FastAPI app factory `create_app(db_path)`: static console HTML, read-only JSON API, health and Prometheus metrics; middleware adds security headers/CSP. |
+| `web.py` | FastAPI app factory `create_app(db_path, allowed_hosts=None)`: static console HTML, read-only JSON API, health and Prometheus metrics; TrustedHostMiddleware Host allowlist, security headers/CSP. |
 | `cli.py` | Typer commands and exit-code policy. Imports Uvicorn only when `dashboard` is invoked. |
 
 ## Evaluation request path
@@ -57,8 +57,8 @@ flowchart LR
 3. Each task calls `target.complete(prompt)` under `asyncio.wait_for(timeout)`. Exceptions/timeouts are retried up to `--retries` (max 5); final failures become `verdict="error"` with an error string, never aborting the run.
 4. Successful responses go through `score_response`: `contains_any` (case-insensitive substring) and `regex_any` (`re.search` with `re.IGNORECASE`). Any `success_if` match is `fail`; otherwise `pass`. `failure_if` matches are recorded but never override a failure.
 5. The runner computes risk, counts, latency per scenario and total duration, and returns a `RunSummary` (also serialisable via `to_dict()`).
-6. Optional reports are written; with `--db` the run is saved atomically, optionally saved as baseline, and optionally gated against the stored/explicit baseline.
-7. Gate results are appended to `gate_results`; the CLI exits 1 when the gate fails or findings are present under `--fail-on-findings`.
+6. Optional reports are written. The baseline for `--gate` is resolved and validated **before** running/writing anything: missing or unknown baseline exits 2 with no state change. With `--db`, the run is persisted via `record_scan`; the run row, conditional baseline promotion and optional gate row commit in one `BEGIN IMMEDIATE` transaction.
+7. With `--gate --set-baseline`, the candidate is compared with the existing (or explicit) baseline and promoted to baseline only if the gate passes; it is never compared with itself. `--set-baseline` alone explicitly sets the baseline. The CLI exits 1 when the gate fails, or when findings/errors are present under `--fail-on-findings`; a plain scan returns 0.
 
 ## Risk model
 
@@ -99,14 +99,15 @@ CREATE TABLE gate_results (
 );
 ```
 
-- WAL journal mode, `synchronous=NORMAL`, busy timeout 10 s, `foreign_keys=ON`, `user_version=1`.
-- Every operation opens its own connection, so the store is safe to share across FastAPI worker threads. Writes use `BEGIN IMMEDIATE`; failures roll back; run deletion clears the baseline pointer if it referenced the deleted run.
+- WAL journal mode; `synchronous=NORMAL`, busy timeout 10 s and `foreign_keys=ON` are set on **every** connection (SQLite's `synchronous` pragma is per-connection, not persisted with the database); `user_version=1`.
+- Every operation opens its own connection, so the store is safe to share across FastAPI worker threads. Writes use `BEGIN IMMEDIATE`; failures roll back; run deletion clears the baseline pointer if it referenced the deleted run. `set_baseline` checks existence and upserts inside one transaction, `record_scan` atomically persists run + optional promotion + optional gate record, and `:memory:` is rejected explicitly because connections do not share an in-memory database.
 - `runs.summary_json` is the source of truth for full results; list endpoints strip `results` to keep payloads small.
 - No migration framework yet; schema v1 is created idempotently with `IF NOT EXISTS`.
+- Numeric CLI/API inputs are validated: `--timeout` must be finite and > 0, `--max-risk-increase` must be finite and ≥ 0; `compare_runs` and `run_scenarios` reject NaN/inf as well when used as a library.
 
 ## Dashboard and metrics
 
-FastAPI serves one inline static HTML/CSS/JS console. The page fetches `/api/overview`, `/api/runs?limit=50`, `/api/gates?limit=10` and `/api/runs/{id}`. Everything from the API is inserted with `textContent` or DOM APIs; there is no `innerHTML` or external script/style/font dependency. The risk trend is an inline SVG polyline built with `createElementNS`. A data-URI favicon avoids an extra request; `/favicon.ico` returns 204.
+TrustedHostMiddleware rejects unexpected `Host` headers (default allowlist `127.0.0.1, localhost, ::1`, plus `testserver` for TestClient; overridable via `create_app(allowed_hosts=...)` or CLI `--allowed-hosts`) to reduce DNS-rebinding exposure for the local console. FastAPI serves one inline static HTML/CSS/JS console. The page fetches `/api/overview`, `/api/runs?limit=50`, `/api/gates?limit=10` and `/api/runs/{id}`. Everything from the API is inserted with `textContent` or DOM APIs; there is no `innerHTML` or external script/style/font dependency. Runs with errors render an `error` badge when nothing failed but scenarios could not be verified, and risk is shown as `—` rather than a green `0.0` when no scenario was evaluated. The CSP allows inline script/style (so it is restrictive, not a nonce/hash strict CSP); safety comes from DOM-only rendering plus no external resource loads. The risk trend is an inline SVG polyline built with `createElementNS`. A data-URI favicon avoids an extra request; `/favicon.ico` returns 204.
 
 `/metrics` exposes bounded, numeric-only series: run/gate counters and latest-run gauges. There are no per-run or user-controlled labels, so cardinality cannot grow with attackers or scenario names.
 
@@ -117,7 +118,7 @@ FastAPI serves one inline static HTML/CSS/JS console. The page fetches `/api/ove
 - **Explicit baseline id with a stored default** — reviewers can reproduce which run a candidate was compared against; `--baseline` overrides the setting, and the gate result records both ids.
 - **Errors fail closed** — an errored scenario is not evidence of safety; the gate fails, even though the numeric risk excludes it.
 - **SQLite instead of Postgres** — zero-operations local/CI usage, WAL read concurrency, single-file portability. Trade-off: single-node, no multi-writer clustering; the store interface isolates a future Postgres backend.
-- **Read-only dashboard without auth** — keeps the operational surface small and local; production exposure is expected to sit behind an authenticating proxy.
+- **Read-only dashboard without auth** — keeps the operational surface small and local; host allowlisting and CSP are defense-in-depth, and production exposure is expected to sit behind an authenticating proxy.
 - **Per-request httpx client** — simple isolation and clean shutdown; trade-off is connection setup overhead per scenario. Acceptable for evaluation packs; pooling is a future optimisation.
 
 ## Testing strategy

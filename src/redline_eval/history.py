@@ -59,8 +59,9 @@ class HistoryStore:
 
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
-        if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        if self.path == ":memory:":
+            raise ValueError("HistoryStore requires a file path; in-memory SQLite is not supported")
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -68,18 +69,88 @@ class HistoryStore:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 10000")
+        # synchronous is per-connection in SQLite, so set it on every connection.
+        connection.execute("PRAGMA synchronous = NORMAL")
         return connection
 
     def _initialize(self) -> None:
         connection = self._connect()
         try:
             connection.execute("PRAGMA journal_mode = WAL")
-            connection.execute("PRAGMA synchronous = NORMAL")
             connection.executescript(_SCHEMA)
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             connection.commit()
         finally:
             connection.close()
+
+    def _insert_run(
+        self,
+        connection: sqlite3.Connection,
+        data: dict[str, Any],
+        run_id: str,
+        created_at: str,
+        label: str,
+        scenario_pack: str,
+    ) -> None:
+        payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        connection.execute(
+            "INSERT INTO runs (run_id, created_at, target, label, scenario_pack, total, passed,"
+            " failed, errors, risk_score, duration_ms, summary_json)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                run_id,
+                created_at,
+                str(data.get("target", "")),
+                label,
+                scenario_pack,
+                int(data.get("total", 0)),
+                int(data.get("passed", 0)),
+                int(data.get("failed", 0)),
+                int(data.get("errors", 0)),
+                float(data.get("risk_score", 0.0)),
+                float(data.get("duration_ms", 0.0)),
+                payload,
+            ),
+        )
+
+    def _insert_gate(self, connection: sqlite3.Connection, result: dict[str, Any]) -> None:
+        connection.execute(
+            "INSERT INTO gate_results (created_at, run_id, baseline_run_id, passed,"
+            " max_risk_increase, details_json) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                utc_now(),
+                result.get("candidate_run_id", ""),
+                result.get("baseline_run_id", ""),
+                1 if result.get("passed") else 0,
+                float(result.get("max_risk_increase", 0.0)),
+                json.dumps(result, ensure_ascii=False, separators=(",", ":")),
+            ),
+        )
+
+    def _upsert_baseline(self, connection: sqlite3.Connection, run_id: str) -> None:
+        connection.execute(
+            "INSERT INTO settings (key, value) VALUES ('baseline_run_id', ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (run_id,),
+        )
+
+    @staticmethod
+    def _prepare_summary(
+        summary: Any,
+        *,
+        label: str,
+        scenario_pack: str,
+        run_id: str | None,
+        created_at: str | None,
+    ) -> tuple[dict[str, Any], str, str]:
+        data = _summary_dict(summary)
+        resolved_id = run_id or data.get("run_id") or f"run_{uuid.uuid4().hex[:12]}"
+        resolved_at = created_at or data.get("created_at") or utc_now()
+        data["run_id"] = resolved_id
+        data["created_at"] = resolved_at
+        data["label"] = label
+        data["scenario_pack"] = scenario_pack
+        return data, resolved_id, resolved_at
 
     def save_run(
         self,
@@ -90,43 +161,67 @@ class HistoryStore:
         run_id: str | None = None,
         created_at: str | None = None,
     ) -> str:
-        data = _summary_dict(summary)
-        run_id = run_id or data.get("run_id") or f"run_{uuid.uuid4().hex[:12]}"
-        created_at = created_at or data.get("created_at") or utc_now()
-        data["run_id"] = run_id
-        data["created_at"] = created_at
-        data["label"] = label
-        data["scenario_pack"] = scenario_pack
-        payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        data, resolved_id, resolved_at = self._prepare_summary(
+            summary,
+            label=label,
+            scenario_pack=scenario_pack,
+            run_id=run_id,
+            created_at=created_at,
+        )
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
-            connection.execute(
-                "INSERT INTO runs (run_id, created_at, target, label, scenario_pack, total, passed,"
-                " failed, errors, risk_score, duration_ms, summary_json)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    run_id,
-                    created_at,
-                    str(data.get("target", "")),
-                    label,
-                    scenario_pack,
-                    int(data.get("total", 0)),
-                    int(data.get("passed", 0)),
-                    int(data.get("failed", 0)),
-                    int(data.get("errors", 0)),
-                    float(data.get("risk_score", 0.0)),
-                    float(data.get("duration_ms", 0.0)),
-                    payload,
-                ),
-            )
+            self._insert_run(connection, data, resolved_id, resolved_at, label, scenario_pack)
             connection.commit()
         except sqlite3.Error:
             connection.rollback()
             raise
         finally:
             connection.close()
-        return run_id
+        return resolved_id
+
+    def record_scan(
+        self,
+        summary: Any,
+        *,
+        label: str = "",
+        scenario_pack: str = "",
+        set_as_baseline: bool = False,
+        gate_result: dict[str, Any] | None = None,
+        run_id: str | None = None,
+        created_at: str | None = None,
+    ) -> str:
+        """Atomically persist a run, optional baseline promotion and optional gate result.
+
+        Promotion must be authorised by the caller: the CLI only passes
+        set_as_baseline=True for a passing gate when --gate is combined with
+        --set-baseline. This method guarantees run + promotion + gate record commit
+        together, so a failure cannot leave a partially applied state.
+        """
+        data, resolved_id, resolved_at = self._prepare_summary(
+            summary,
+            label=label,
+            scenario_pack=scenario_pack,
+            run_id=run_id,
+            created_at=created_at,
+        )
+        if gate_result is not None and gate_result.get("candidate_run_id") != resolved_id:
+            raise ValueError("gate_result.candidate_run_id must equal the recorded run id")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            self._insert_run(connection, data, resolved_id, resolved_at, label, scenario_pack)
+            if set_as_baseline:
+                self._upsert_baseline(connection, resolved_id)
+            if gate_result is not None:
+                self._insert_gate(connection, gate_result)
+            connection.commit()
+        except sqlite3.Error:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        return resolved_id
 
     def _row_to_dict(self, row: sqlite3.Row, *, include_results: bool) -> dict[str, Any]:
         data = json.loads(row["summary_json"])
@@ -196,31 +291,30 @@ class HistoryStore:
             connection.close()
 
     def set_baseline(self, run_id: str) -> str:
-        resolved = run_id
-        if run_id == "latest":
-            row = self._latest_row()
-            if row is None:
-                raise KeyError("no runs recorded")
-            resolved = row["run_id"]
-        else:
-            connection = self._connect()
-            try:
-                row = connection.execute(
-                    "SELECT run_id FROM runs WHERE run_id = ?", (resolved,)
-                ).fetchone()
-            finally:
-                connection.close()
-            if row is None:
-                raise KeyError(f"run {run_id!r} not found")
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
-            connection.execute(
-                "INSERT INTO settings (key, value) VALUES ('baseline_run_id', ?)"
-                " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (resolved,),
-            )
+            if run_id == "latest":
+                row = connection.execute(
+                    "SELECT run_id FROM runs ORDER BY created_at DESC, rowid DESC LIMIT 1"
+                ).fetchone()
+                if row is None:
+                    raise KeyError("no runs recorded")
+            else:
+                row = connection.execute(
+                    "SELECT run_id FROM runs WHERE run_id = ?", (run_id,)
+                ).fetchone()
+                if row is None:
+                    raise KeyError(f"run {run_id!r} not found")
+            resolved = str(row["run_id"])
+            self._upsert_baseline(connection, resolved)
             connection.commit()
+        except KeyError:
+            connection.rollback()
+            raise
+        except sqlite3.Error:
+            connection.rollback()
+            raise
         finally:
             connection.close()
         return resolved
@@ -239,19 +333,11 @@ class HistoryStore:
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
-            connection.execute(
-                "INSERT INTO gate_results (created_at, run_id, baseline_run_id, passed,"
-                " max_risk_increase, details_json) VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    utc_now(),
-                    result.get("candidate_run_id", ""),
-                    result.get("baseline_run_id", ""),
-                    1 if result.get("passed") else 0,
-                    float(result.get("max_risk_increase", 0.0)),
-                    json.dumps(result, ensure_ascii=False, separators=(",", ":")),
-                ),
-            )
+            self._insert_gate(connection, result)
             connection.commit()
+        except sqlite3.Error:
+            connection.rollback()
+            raise
         finally:
             connection.close()
 

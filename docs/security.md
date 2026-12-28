@@ -17,8 +17,8 @@ Redline is an evaluation harness that sends probes to a model endpoint and recor
 **In scope / addressed**
 
 - **Accidental secret leakage in reports**: API keys are not included in output; scenario canaries are synthetic; committed evidence contains only fake markers.
-- **Prompt injection in the evaluation target**: model output is always treated as untrusted data. The console renders it with `textContent`/DOM only; the bundled HTML has no `innerHTML`. Markdown report cells escape pipes and newlines; JSON/SARIF are serialised by standard libraries.
-- **Dashboard injection / framing**: CSP on `/` restricts scripts/styles to inline and blocks framing; `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. No external resources are loaded. API inputs are validated (`limit` 1–200 via FastAPI Query, run ids via parameterised SQL).
+- **Prompt injection in the evaluation target**: model output is always treated as untrusted data. The console renders it with `textContent`/DOM only; the bundled HTML has no `innerHTML`. Every dynamic Markdown field (heading, scenario id/category/severity/verdict, evidence, latency, error lines) escapes pipes and newlines; JSON/SARIF are serialised by standard libraries. SARIF surfaces errored scenarios as error results and sets `invocations[].executionSuccessful=false` so an outage never looks like a clean scan.
+- **Dashboard injection / framing / DNS rebinding**: CSP on `/` restricts resources to the page and blocks framing, and `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` are set. Because inline script/style are allowed, this is not a strict nonce/hash CSP; safety relies on DOM-only rendering (`textContent`, no `innerHTML`) and no external resources. TrustedHostMiddleware rejects unexpected `Host` headers using an allowlist (default loopback hosts; configurable with `--allowed-hosts`) to mitigate DNS rebinding against the local console. API inputs are validated (`limit` 1–200 via FastAPI Query, run ids via parameterised SQL).
 - **SQL injection**: all values are passed as SQLite parameters; no string interpolation of user values into SQL.
 - **Metric cardinality**: `/metrics` exposes only fixed, numeric series; no user-controlled labels.
 - **Resource abuse**: scenario packs capped at 500 scenarios; concurrency 1–32; retries 0–5; timeout > 0; regex/contains lists capped at 50 patterns; response excerpts capped at 240 chars; pattern length ≤200.
@@ -26,7 +26,7 @@ Redline is an evaluation harness that sends probes to a model endpoint and recor
 
 **Out of scope / operator responsibilities**
 
-- **Dashboard authentication and TLS**: there is none. Do not expose port 8765 to an untrusted network. Put it behind an authenticating reverse proxy if remote access is required, or keep it local.
+- **Dashboard authentication and TLS**: there is none. The Host allowlist is defense-in-depth, not authentication. Do not expose port 8765 to an untrusted network. Put it behind an authenticating reverse proxy if remote access is required, or keep it local.
 - **Malicious scenario packs (ReDoS)**: `regex_any` patterns run in-process with Python's `re` module and no timeout. Only use packs reviewed by someone you trust; pattern length limits reduce but do not eliminate catastrophic backtracking.
 - **SSRF / egress**: `--base-url` can point at any HTTP(S) host the operator can reach. Run Redline where you are authorised to probe the configured endpoint; do not expose a scan-submission service to untrusted users.
 - **API key at rest**: the key is held in the process environment or argument list; Redline does not persist it. Shell history/process listings are outside its control — prefer the environment variable.
@@ -47,7 +47,7 @@ Redline is an evaluation harness that sends probes to a model endpoint and recor
 
 - [ ] Use a dedicated, authorised test gateway and a scoped/rotating API key via `REDLINE_API_KEY`.
 - [ ] Keep scenario packs under code review; reject untrusted regexes.
-- [ ] Run the dashboard on localhost only; add an authenticating proxy for remote access.
+- [ ] Run the dashboard on localhost only; add an authenticating proxy for remote access and extend `--allowed-hosts` only with hostnames you control.
 - [ ] Restrict filesystem permissions on the history DB and its WAL/SHM files.
 - [ ] Treat committed evidence ledgers/screenshots as public; never seed a demo with real secrets or customer data.
 - [ ] Pin the scenario pack content with runs (compare hash or version) and record the baseline run id with the gate output.

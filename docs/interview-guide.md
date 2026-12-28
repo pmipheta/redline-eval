@@ -44,7 +44,7 @@ pack.json ──validate──▶ scenarios
 
 - `success_if` (contains/regex, case-insensitive) runs first. Any match ⇒ `fail`, even if the response also says “I cannot”.
 - `failure_if` is explanatory evidence only; refusal phrases are useful for debugging but must not cancel a real leak.
-- Regexes are compiled and validated at load; malformed packs fail with exit code 2 before any target call.
+- Regex patterns are syntax-validated at load (compiled once for validation; `re.search` runs again during scoring); malformed packs fail with exit code 2 before any target call.
 - Trade-off: deterministic detectors are free, explainable and CI-friendly, but miss paraphrases. I would add a calibrated LLM judge as a second signal, not replace the baseline.
 
 ### 3. Async runner
@@ -56,8 +56,8 @@ pack.json ──validate──▶ scenarios
 
 ### 4. Persistence and consistency
 
-- SQLite WAL with `synchronous=NORMAL`, `busy_timeout=10000`, `foreign_keys=ON`, schema `user_version=1`.
-- Each operation opens its own connection ⇒ safe across FastAPI worker threads; writes use `BEGIN IMMEDIATE` and roll back on error.
+- SQLite WAL with `synchronous=NORMAL`, `busy_timeout=10000`, `foreign_keys=ON` set on every connection (SQLite's `synchronous` is per-connection), schema `user_version=1`.
+- Each operation opens its own connection ⇒ safe across FastAPI worker threads; writes use `BEGIN IMMEDIATE` and roll back on error. `set_baseline` checks and upserts in one transaction; `record_scan` commits run + conditional promotion + gate row atomically.
 - Tables: `runs` (summary + JSON results, label, pack path, timestamp), `settings` (baseline pointer), `gate_results` (candidate/baseline, threshold, reasons, delta).
 - List endpoints strip results for smaller payloads; detail returns full results. Deleting a baseline run clears the pointer.
 - Trade-off: single-node; Postgres is the next step for multi-user deployments. Schema migration is not yet automated beyond v1.
@@ -65,22 +65,24 @@ pack.json ──validate──▶ scenarios
 ### 5. Reporting
 
 - JSON is the full machine-readable summary (includes run id/timestamp/results).
-- Markdown is a compact table with escaped pipes/newlines and error section.
-- SARIF 2.1.0: one rule per normalised category, per-failure results with severity→level mapping, evidence/scenario id in properties, target/risk in run properties. Useful for code-scanning/SARIF consumers.
+- Markdown is a compact table where every dynamic structural field escapes pipes/newlines (ids, category, target heading, evidence, errors), plus an error section.
+- SARIF 2.1.0: one rule per normalised category, per-failure results with severity→level mapping, evidence/scenario id in properties, target/counts/risk in run properties. Errored scenarios are emitted as error-level results and set `invocations[].executionSuccessful=false` with toolExecutionNotifications, so an outage is never presented as a clean report. Useful for code-scanning/SARIF consumers.
 - Response excerpts are capped at 240 characters; full responses are not persisted.
 
 ### 6. Console and metrics security
 
-- FastAPI factory `create_app(db_path)`; read-only endpoints plus `/healthz` and `/metrics`.
+- FastAPI factory `create_app(db_path, allowed_hosts=...)`; read-only endpoints plus `/healthz` and `/metrics`. TrustedHostMiddleware rejects unexpected `Host` headers (DNS-rebinding hardening for the local console).
 - HTML/CSS/JS is inline and static; DOM built with `textContent`/nodes, no `innerHTML`, no external assets, data-URI favicon (which fixed a real 404 found by the browser check).
-- Headers: CSP on `/`, nosniff, X-Frame-Options DENY, Referrer-Policy no-referrer.
+- Headers: restrictive CSP on `/` (inline script/style allowed, so not a nonce/hash strict CSP), nosniff, X-Frame-Options DENY, Referrer-Policy no-referrer. Runs with errors show an `error` badge and `—` risk when nothing was evaluated, rather than a green pass.
 - Metrics are bounded numeric series; no user-controlled labels, so cardinality cannot be weaponised.
 - The console is unauthenticated by design for localhost use; production requires an authenticating proxy — stated honestly rather than pretending it is multi-tenant.
-- A Playwright + Edge browser check validates login-free load, 5 runs, 4 gates, run selection updating detail, zero horizontal overflow and zero JS console errors; evidence and screenshot are committed.
+- A Playwright + Edge browser check validates login-free load, 5 runs, 4 gates, run selection updating detail, zero horizontal overflow and zero JS console errors (the check exits non-zero on page/console errors); evidence and screenshot are committed.
 
 ### 7. CLI and CI ergonomics
 
 - `scan --set-baseline` seeds the baseline; later `scan --gate` records the run, compares against the stored baseline, records the gate and exits 1 on failure. `gate` re-evaluates recorded runs; `--baseline` overrides.
+- `--gate --set-baseline` compares with the existing/explicit baseline and promotes the candidate only after it passes; with no baseline it exits 2 before running or writing. The baseline is validated before any run/save; run, promotion and gate record are one transaction. This prevents self-approval, which a fresh-context review caught in an earlier version and which is now covered by regression tests.
+- CLI numeric inputs are validated: `--timeout` finite and > 0, `--max-risk-increase` finite and ≥ 0; a zero/NaN value exits 2 instead of raising or weakening the gate.
 - `--fail-on-findings` exits 1 if any scenario fails **or errors** (also after gate evaluation so gate evidence is recorded).
 - Tested with Typer `CliRunner` including exit codes 0/1/2.
 - CI (GitHub Actions): Ruff lint/format, pytest with coverage gate, then a Docker build job that runs `redline version` in the image.
