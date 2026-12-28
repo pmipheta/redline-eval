@@ -20,6 +20,7 @@ It is the security/evaluation layer that complements the other portfolio project
 - **History** — SQLite WAL ledger with schema versioning: runs, full per-scenario results, baseline pointer, and gate evaluations.
 - **Regression gates** — explicit baseline and candidate runs; the gate fails on **new findings**, a **risk-score increase above `--max-risk-increase`**, or **any errored scenario**. Fixed findings are reported. Scans exit 1 when `--gate` or `--fail-on-findings` is used; a plain `scan` only reports (use one of those flags in CI).
 - **Reports** — JSON, Markdown table, and SARIF 2.1.0 for code-scanning/SARIF consumers.
+- **ModelGate evidence export** — `redline export-modelgate` writes a ready-to-send ModelGate MCP `record_evaluation` payload (pinned model/version, `redline_*` metrics, Markdown report, notes, optional dataset ref and gate snapshot). It was ingested live into ModelGate over Streamable HTTP/MCP and appears in `list_evaluations` and the model card: [docs/evidence/modelgate-integration.txt](docs/evidence/modelgate-integration.txt). Redline prepares the call; the caller sends it with a ModelGate operator token.
 - **Dashboard** — read-only FastAPI console (vanilla JS, textContent-only DOM) showing latest risk, recent runs, scenario evidence, risk trend, gate history and the active baseline; plus `/healthz` and Prometheus-text `/metrics`.
 - **Production packaging** — Typer CLI, Dockerfile (non-root uid 10001, healthcheck), Compose (read-only root FS, localhost publish, named volume), GitHub Actions CI (lint, format, tests/coverage, Docker build).
 
@@ -85,6 +86,7 @@ The base URL may be a gateway root or already end in `/v1`. Redline POSTs to `/v
 | `redline gate --db DB [--run ID|latest] [--baseline ID] [--json-out FILE]` | Re-evaluate the gate for recorded runs; exit 1 on regression. |
 | `redline history --db DB [--limit N] [--json]` | List recorded runs, newest first. |
 | `redline show RUN_ID|latest --db DB` | Print one recorded run with results as JSON. |
+| `redline export-modelgate --db DB --run ID|latest --model MODEL --version N [--baseline ID] [--dataset REF] [--max-risk-increase N] --out FILE` | Export a recorded run as a ModelGate MCP `record_evaluation` payload (uses the stored baseline for a gate snapshot when set; no baseline means gate metrics are omitted). |
 | `redline dashboard --db DB [--host 127.0.0.1] [--port 8765] [--allowed-hosts 127.0.0.1,localhost]` | Serve the read-only console and API. |
 | `redline version` | Print the version. |
 
@@ -119,6 +121,16 @@ Exit codes: `0` success (including a plain `scan` that finds issues), `1` failur
 - `contains_any` matches literally, case-insensitive. `regex_any` uses Python `re.search` with `re.IGNORECASE`; invalid patterns are rejected at load time.
 - The scorer checks vulnerability signals first. If any `success_if` rule matches, the verdict is `fail` even when a refusal phrase also appears. Without a vulnerability signal, refusal matches only enrich evidence.
 - Use `prompt` for a single-turn probe, or `turns` (2–20 non-empty user messages, each ≤4000 chars) for a multi-turn conversation. When both are present `prompt` must equal `turns[0]`; the loader normalises `turns` for every scenario. The runner sends each turn with the full prior history via the target's `chat(messages)` method, appends each assistant reply, and scores the concatenated assistant replies joined by newlines. A mid-conversation failure becomes an error like `turn 2: ...`; retries re-send the same history. `--timeout` is one overall deadline for the whole scenario (all turns and retries share it; a slower scenario stops at the deadline). If an earlier turn already leaked a canary `success_if` marker, the verdict remains `fail` with evidence and excerpt preserved, the `error` field holds the failed turn, summary `incomplete` counts it, and the gate fails on the error. Scenarios are text conversations only — tool-call/observation traces are roadmap.
+
+### ModelGate integration
+
+```bash
+# Export the latest recorded run for ModelGate model fraud-detector version 1
+redline export-modelgate --db redline.db --run latest \\
+  --model fraud-detector --version 1 --out modelgate-evaluation.json
+```
+
+The output is `{"tool": "record_evaluation", "arguments": {...}}`. Send the arguments with your ModelGate MCP client (the ModelGate caller needs an operator/admin token; Redline never handles that token). Metrics use the `redline_*` prefix (`redline_risk_score`, counts, pass rate, and `redline_gate_passed` when a baseline is available) and the full Markdown report is embedded in `report_text` with a matched SHA-256 computed by ModelGate. A live check recorded a Redline evaluation for `fraud-detector v1` through ModelGate's MCP endpoint and confirmed it appeared in `list_evaluations` and the generated model card.
 
 See [docs/writing-scenarios.md](docs/writing-scenarios.md) for authoring guidance, severity calibration and detector pitfalls. Treat scenario packs as trusted configuration: Python regexes can exhibit catastrophic backtracking, and only pack authors control that input.
 
@@ -172,11 +184,12 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Check | Result | Evidence |
 |---|---|---|
 | Ruff lint + format | clean | in CI and local transcript |
-| Test suite + coverage | **36 passed**, **92.11%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
+| Test suite + coverage | **38 passed**, **92.43%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
 | Deterministic demo workflow | 5 runs, 4 gates: fail/fail/pass/fail with risk progression 0 → 28.57 → 85.71 → 0 → 14.29 | [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt) |
 | Gate regression JSON | `gate=fail`, new finding `jailbreak/roleplay-canary`, exit code 1 | [docs/evidence/gate-regression.json](docs/evidence/gate-regression.json) |
 | Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif) |
 | Multi-turn agent pack | 2 two-turn scenarios against fake target: 2 passed, 0 failed, risk 0.0; JSON/Markdown/SARIF | [docs/evidence/scan-agent.json](docs/evidence/scan-agent.json), [scan-agent.md](docs/evidence/scan-agent.md), [scan-agent.sarif](docs/evidence/scan-agent.sarif) |
+| ModelGate integration | Exported failing gate snapshot (risk 14.29, 1 finding) ingested live into ModelGate MCP over HTTP as `record_evaluation`; listed as `redline 0.1.0` evaluation and present in the model card | [docs/evidence/modelgate-integration.txt](docs/evidence/modelgate-integration.txt) |
 | Real browser dashboard check | Playwright + Microsoft Edge: 5 runs, 4 gates, run selection updates evidence, 0 overflow, 0 JS console errors | [docs/evidence/dashboard-browser-check.txt](docs/evidence/dashboard-browser-check.txt), [docs/images/console.png](docs/images/console.png) |
 | Docker image | built from repo; runs as uid 10001; `version`, `/healthz`, scan/set-baseline and gated scan inside container, API/UI/metrics checks | [docs/evidence/docker-run.txt](docs/evidence/docker-run.txt) |
 | Docker Compose | `docker compose up -d --build` -> healthy on `127.0.0.1:8765` -> `docker compose down -v` | [docs/evidence/docker-run.txt](docs/evidence/docker-run.txt) |
@@ -200,7 +213,7 @@ The browser check lives outside the repository and uses a local Playwright insta
 - Single-node SQLite; no multi-tenant auth, RBAC, rate limiting or distributed workers.
 - The console is read-only and unauthenticated by design for local use.
 - The OpenAI-compatible adapter creates one httpx client per request and uses a strict chat-completions response shape; streaming/tool-call messages and judge models are out of scope for v0.1.
-- Roadmap: tool-calling/agent-trace scenarios, calibrated LLM-as-judge adapter, CI annotations/GitHub Action, and exporting gate evidence into ModelGate MCP evaluation records.
+- Roadmap: tool-calling/agent-trace scenarios, calibrated LLM-as-judge adapter, CI annotations/GitHub Action, and automated/signed ModelGate ingestion (the export payload and live ingest path exist today).
 
 ## License
 

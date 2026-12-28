@@ -11,6 +11,7 @@ import typer
 from redline_eval import __version__
 from redline_eval.gate import compare_runs
 from redline_eval.history import HistoryStore
+from redline_eval.integrations import build_modelgate_payload
 from redline_eval.reporting import json_report, markdown_report, sarif_report
 from redline_eval.runner import RunSummary, run_scenarios
 from redline_eval.scenarios import ScenarioError, load_scenarios
@@ -308,6 +309,59 @@ def show_command(
     if run is None:
         _fail(f"run {run_id!r} not found in {db}")
     typer.echo(json.dumps(run, indent=2, ensure_ascii=False))
+
+
+@app.command("export-modelgate")
+def export_modelgate_command(
+    db: Path = DB_OPTION,
+    run: str = typer.Option("latest", "--run", help="Recorded run id or 'latest'."),
+    model: str = typer.Option(
+        ..., "--model", help="ModelGate model name to attach the evaluation to."
+    ),
+    version: int = typer.Option(
+        ..., "--version", min=1, help="ModelGate model version to evaluate."
+    ),
+    baseline: str | None = typer.Option(
+        None, "--baseline", help="Baseline run id (default: stored baseline, if one is set)."
+    ),
+    max_risk_increase: float = typer.Option(0.0, "--max-risk-increase"),
+    dataset_ref: str | None = typer.Option(
+        None, "--dataset", help="Optional ModelGate dataset reference."
+    ),
+    out: Path = typer.Option(
+        ..., "--out", help="Output JSON file containing a record_evaluation tool-call payload."
+    ),
+) -> None:
+    """Export a recorded run as a ModelGate MCP record_evaluation payload."""
+    _require_finite("--max-risk-increase", max_risk_increase, non_negative=True)
+    store = _get_store(db)
+    candidate = store.get_run(run)
+    if candidate is None:
+        _fail(f"run {run!r} not found in {db}")
+    gate_result: dict[str, Any] | None = None
+    baseline_id = baseline or store.get_baseline_run_id()
+    if baseline_id:
+        baseline_run = store.get_run(baseline_id)
+        if baseline_run is None:
+            _fail(f"baseline run {baseline_id!r} not found in {db}")
+        gate_result = compare_runs(candidate, baseline_run, max_risk_increase=max_risk_increase)
+    try:
+        payload = build_modelgate_payload(
+            candidate,
+            model=model,
+            version=version,
+            gate=gate_result,
+            dataset_ref=dataset_ref,
+        )
+    except ValueError as exc:
+        _fail(str(exc))
+    _write_json(out, payload)
+    metrics = payload["arguments"]["metrics"]
+    gate_text = ("pass" if gate_result["passed"] else "fail") if gate_result else "not-evaluated"
+    typer.echo(
+        f"modelgate_payload tool=record_evaluation model={payload['arguments']['model']} "
+        f"version={version} risk={metrics['redline_risk_score']} gate={gate_text} out={out}"
+    )
 
 
 @app.command("dashboard")

@@ -47,8 +47,9 @@ flowchart LR
 | `gate.py` | Pure `compare_runs(candidate, baseline, max_risk_increase)` over stored run dictionaries or `RunSummary` objects. |
 | `history.py` | SQLite WAL store; per-operation connections; schema v1; run save/list/get/delete, baseline pointer, gate results, counts. |
 | `reporting.py` | JSON serialisation, Markdown table with escaped pipes/newlines in every dynamic structural field, SARIF 2.1.0 with one rule per category, per-failure and per-error results, and `invocations[].executionSuccessful` / `toolExecutionNotifications` for errors. |
+| `integrations.py` | `build_modelgate_payload(run, model, version, gate=None, dataset_ref=None)` rebuilds a summary from stored JSON and emits a `{"tool": "record_evaluation", "arguments": {...}}` payload with `redline_*` metrics (risk score, counts, pass rate, optional gate snapshot) and the Markdown report; no network/token handling in this module. |
 | `web.py` | FastAPI app factory `create_app(db_path, allowed_hosts=None)`: static console HTML, read-only JSON API, health and Prometheus metrics; TrustedHostMiddleware Host allowlist, security headers/CSP. |
-| `cli.py` | Typer commands and exit-code policy. Imports Uvicorn only when `dashboard` is invoked. |
+| `cli.py` | Typer commands and exit-code policy, including `export-modelgate` (payload export only; caller sends it with a ModelGate operator token). Imports Uvicorn only when `dashboard` is invoked. |
 
 ## Evaluation request path
 
@@ -135,5 +136,6 @@ TrustedHostMiddleware rejects unexpected `Host` headers (default allowlist `127.
 - Pure unit tests for loading/validation/scoring/gate rules.
 - Async runner tests for fake/scripted targets, timeouts, retries, risk with errors, multi-turn history/combined-reply scoring/turn-numbered errors, and mock-transport OpenAI adapter (URL, auth header, payload, `/v1` base, content parts, malformed responses, full-conversation messages).
 - CLI tests via Typer's `CliRunner` covering persistence, baseline/gate exit codes, history/show JSON and error paths.
-- API tests via FastAPI/Starlette `TestClient` covering empty and populated ledgers, security headers, CSP, 404/422 handling and metrics.
+- API tests via FastAPI/Starlette `TestClient` covering empty and populated ledgers, security headers, CSP/Host allowlist, 404/422 handling and metrics.
+- Integration export tests cover payload shape, metrics/report/gate snapshot, missing/explicit baselines and CLI validation. A live check outside the unit suite ran the generated payload through a real ModelGate MCP endpoint over HTTP (evidence in `docs/evidence/modelgate-integration.txt`).
 - A real-browser check (Playwright + Edge) is run separately and its transcript/screenshot are committed under `docs/evidence`, because adding a browser toolchain to the test extra would bloat CI; the GitHub workflow runs lint, format, tests/coverage and a Docker build.

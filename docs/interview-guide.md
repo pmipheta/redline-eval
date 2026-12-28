@@ -2,7 +2,7 @@
 
 ## 60-second pitch
 
-“Redline is an LLM and agent security evaluation lab. Security regressions are easy to introduce and hard to see, so I built a small production-style harness: versioned packs of synthetic canary probes, deterministic detectors, an async runner with bounded concurrency and per-scenario error handling, severity-weighted risk scoring, and a regression gate backed by SQLite history. It emits JSON, Markdown and SARIF, and serves a read-only FastAPI console with Prometheus metrics. The key design choice is that it fails closed: errors and new findings fail the gate, and a refusal phrase can never mask a real leak. It's deterministic and safe to run in CI, and the OpenAI-compatible adapter lets the same pack run against a real gateway.”
+“Redline is an LLM and agent security evaluation lab. Security regressions are easy to introduce and hard to see, so I built a small production-style harness: versioned packs of synthetic canary probes, deterministic detectors, an async runner with bounded concurrency and per-scenario error handling, severity-weighted risk scoring, and a regression gate backed by SQLite history. It emits JSON, Markdown and SARIF, serves a read-only FastAPI console with Prometheus metrics, and exports a gate-annotated payload that I ingested into my ModelGate MCP governance server as a real evaluation record. The key design choice is that it fails closed: errors and new findings fail the gate, and a refusal phrase can never mask a real leak. It's deterministic and safe to run in CI, and the OpenAI-compatible adapter lets the same pack run against a real gateway.”
 
 ## Why this project (and why it is not redundant)
 
@@ -86,6 +86,7 @@ pack.json ──validate──▶ scenarios
 - CLI numeric inputs are validated: `--timeout` finite and > 0, `--max-risk-increase` finite and ≥ 0; a zero/NaN value exits 2 instead of raising or weakening the gate.
 - `--fail-on-findings` exits 1 if any scenario fails **or errors** (also after gate evaluation so gate evidence is recorded).
 - Tested with Typer `CliRunner` including exit codes 0/1/2.
+- `export-modelgate --db DB --run latest --model fraud-detector --version 1 --out payload.json` builds a `record_evaluation` MCP payload with `redline_risk_score`, scenario counts, pass rate, optional `redline_gate_passed` and the full Markdown report. I verified it live against ModelGate MCP over Streamable HTTP: the evaluation was accepted, listed under `list_evaluations`, and appears in the generated model card. Redline never handles the ModelGate token; sending the payload is the caller's action.
 - CI (GitHub Actions): Ruff lint/format, pytest with coverage gate, then a Docker build job that runs `redline version` in the image.
 
 ## Demo walkthrough (5 minutes)
@@ -95,8 +96,9 @@ pack.json ──validate──▶ scenarios
 3. `python examples/demo_workflow.py --db demo.db` — baseline, two leaky candidates, hardened pass promoted to baseline, then a medium-severity roleplay regression.
 4. Show gate output: fail reasons list new findings and risk delta; exit code 1.
 5. `redline dashboard --db demo.db` — console: stats, risk trend, gate list, click runs to show evidence, baseline.
-6. Show `docs/evidence/` transcripts and CI run; mention 36 tests, ~92% coverage, real-browser check, Docker build.
+6. Show `docs/evidence/` transcripts and CI run; mention 38 tests, ~92% coverage, real-browser check, Docker build.
 7. `redline list-scenarios --scenarios scenarios/agent-pack.json` and `redline scan --scenarios scenarios/agent-pack.json --target fake` — two two-turn probes, both safely refused (risk 0).
+8. `redline export-modelgate --db demo.db --run latest --model fraud-detector --version 1 --out payload.json` — show the `record_evaluation` payload and the live ModelGate ingest evidence.
 
 ## Likely interview questions
 
@@ -113,5 +115,5 @@ pack.json ──validate──▶ scenarios
 - Not a tool-calling/tool-observation agent-trace evaluator yet; it supports text-only single-turn and sequential multi-turn user conversations (tool traces are roadmap).
 - Not a guarantee of safety; not a harmful-content corpus.
 - Not multi-tenant, authenticated, or encrypted-at-rest; the console is read-only and local by default.
-- Not integrated with ModelGate yet; the roadmap item is planned, not built.
+- ModelGate integration is a one-way export payload verified live against a local ModelGate MCP endpoint; there is no automatic push during a scan, no signed attestation, and no GitHub Action wrapper yet.
 - No real LLM network test in unit tests — the OpenAI adapter is tested with a mock transport; only the fake/scripted targets were exercised end-to-end locally (plus a local stub HTTP server in a regression test for the gate).
