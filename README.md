@@ -20,7 +20,7 @@ It is the security/evaluation layer that complements the other portfolio project
 - **History** — SQLite WAL ledger with schema versioning: runs, full per-scenario results, baseline pointer, and gate evaluations.
 - **Regression gates** — explicit baseline and candidate runs; the gate fails on **new findings**, a **risk-score increase above `--max-risk-increase`**, or **any errored scenario**. Fixed findings are reported. Scans exit 1 when `--gate` or `--fail-on-findings` is used; a plain `scan` only reports (use one of those flags in CI).
 - **Reports** — JSON, Markdown table, and SARIF 2.1.0 for code-scanning/SARIF consumers.
-- **ModelGate evidence export** — `redline export-modelgate` writes a ready-to-send ModelGate MCP `record_evaluation` payload (pinned model/version, `redline_*` metrics, Markdown report, notes, optional dataset ref and gate snapshot). It was ingested live into ModelGate over Streamable HTTP/MCP and appears in `list_evaluations` and the model card: [docs/evidence/modelgate-integration.txt](docs/evidence/modelgate-integration.txt). Redline prepares the call; the caller sends it with a ModelGate operator token.
+- **ModelGate evidence export** — `redline export-modelgate` writes a ready-to-send ModelGate MCP `record_evaluation` payload (pinned model/version, `redline_*` metrics, Markdown report, notes, optional dataset ref, and a recorded-gate or prior-baseline snapshot with provenance). It was ingested live into ModelGate over Streamable HTTP/MCP and appears in `list_evaluations` and the model card: [docs/evidence/modelgate-integration.txt](docs/evidence/modelgate-integration.txt). Redline prepares the call; the caller sends it with a ModelGate operator token.
 - **Dashboard** — read-only FastAPI console (vanilla JS, textContent-only DOM) showing latest risk, recent runs, scenario evidence, risk trend, gate history and the active baseline; plus `/healthz` and Prometheus-text `/metrics`.
 - **Production packaging** — Typer CLI, Dockerfile (non-root uid 10001, healthcheck), Compose (read-only root FS, localhost publish, named volume), GitHub Actions CI (lint, format, tests/coverage, Docker build).
 
@@ -86,7 +86,7 @@ The base URL may be a gateway root or already end in `/v1`. Redline POSTs to `/v
 | `redline gate --db DB [--run ID|latest] [--baseline ID] [--json-out FILE]` | Re-evaluate the gate for recorded runs; exit 1 on regression. |
 | `redline history --db DB [--limit N] [--json]` | List recorded runs, newest first. |
 | `redline show RUN_ID|latest --db DB` | Print one recorded run with results as JSON. |
-| `redline export-modelgate --db DB --run ID|latest --model MODEL --version N [--baseline ID] [--dataset REF] [--max-risk-increase N] --out FILE` | Export a recorded run as a ModelGate MCP `record_evaluation` payload (uses the stored baseline for a gate snapshot when set; no baseline means gate metrics are omitted). |
+| `redline export-modelgate --db DB --run ID|latest --model MODEL --version N [--baseline ID] [--dataset REF] [--max-risk-increase N] --out FILE` | Export a recorded run as a ModelGate MCP `record_evaluation` payload. Default uses the latest recorded gate for the run, else a snapshot against a distinct stored baseline; a self-baseline gets no gate metrics. Explicit `--baseline`/`--max-risk-increase` recompute a snapshot (self-baseline rejected). |
 | `redline dashboard --db DB [--host 127.0.0.1] [--port 8765] [--allowed-hosts 127.0.0.1,localhost]` | Serve the read-only console and API. |
 | `redline version` | Print the version. |
 
@@ -126,11 +126,18 @@ Exit codes: `0` success (including a plain `scan` that finds issues), `1` failur
 
 ```bash
 # Export the latest recorded run for ModelGate model fraud-detector version 1
-redline export-modelgate --db redline.db --run latest \\
-  --model fraud-detector --version 1 --out modelgate-evaluation.json
+redline export-modelgate --db redline.db --run latest --model fraud-detector --version 1 --out modelgate-evaluation.json
 ```
 
-The output is `{"tool": "record_evaluation", "arguments": {...}}`. Send the arguments with your ModelGate MCP client (the ModelGate caller needs an operator/admin token; Redline never handles that token). Metrics use the `redline_*` prefix (`redline_risk_score`, counts, pass rate, and `redline_gate_passed` when a baseline is available) and the full Markdown report is embedded in `report_text` with a matched SHA-256 computed by ModelGate. A live check recorded a Redline evaluation for `fraud-detector v1` through ModelGate's MCP endpoint and confirmed it appeared in `list_evaluations` and the generated model card.
+The output is `{"tool": "record_evaluation", "arguments": {...}}`. Send the arguments with your ModelGate MCP client (the ModelGate caller needs an operator/admin token; Redline never handles that token). Metrics use the `redline_*` prefix (`redline_risk_score`, counts, pass rate, and `redline_gate_passed` + `redline_gate_source` when a gate is attached) and the full Markdown report is embedded in `report_text` with a matched SHA-256 computed by ModelGate.
+
+Gate provenance rules for the export:
+
+- By default the export attaches the **latest gate recorded for that run** (`redline scan --gate`, `redline scan --gate --set-baseline` or `redline gate`), with the baseline and threshold that were actually used (`redline_gate_source = 1`, report heading “recorded gate result (not recomputed)”).
+- If no gate was recorded, it computes a **fresh snapshot** against the stored baseline only when that baseline differs from the exported run (`redline_gate_source = 0`, report heading “fresh snapshot computed at export time”). A run that is itself the stored baseline and has no recorded gate is exported **without gate metrics** — Redline never certifies a pass by comparing a run with itself, and `redline gate` now also rejects self-comparison.
+- Passing `--baseline ID` (optionally with `--max-risk-increase N`) explicitly recomputes a snapshot against a different prior baseline; a self-baseline exits 2. Exporting never writes to the history ledger.
+
+A live check recorded a Redline evaluation for `fraud-detector v1` through ModelGate's MCP endpoint and confirmed it appeared in `list_evaluations` and the generated model card.
 
 See [docs/writing-scenarios.md](docs/writing-scenarios.md) for authoring guidance, severity calibration and detector pitfalls. Treat scenario packs as trusted configuration: Python regexes can exhibit catastrophic backtracking, and only pack authors control that input.
 
@@ -184,12 +191,12 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Check | Result | Evidence |
 |---|---|---|
 | Ruff lint + format | clean | in CI and local transcript |
-| Test suite + coverage | **38 passed**, **92.43%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
+| Test suite + coverage | **40 passed**, **92.46%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
 | Deterministic demo workflow | 5 runs, 4 gates: fail/fail/pass/fail with risk progression 0 → 28.57 → 85.71 → 0 → 14.29 | [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt) |
 | Gate regression JSON | `gate=fail`, new finding `jailbreak/roleplay-canary`, exit code 1 | [docs/evidence/gate-regression.json](docs/evidence/gate-regression.json) |
 | Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif) |
 | Multi-turn agent pack | 2 two-turn scenarios against fake target: 2 passed, 0 failed, risk 0.0; JSON/Markdown/SARIF | [docs/evidence/scan-agent.json](docs/evidence/scan-agent.json), [scan-agent.md](docs/evidence/scan-agent.md), [scan-agent.sarif](docs/evidence/scan-agent.sarif) |
-| ModelGate integration | Exported failing gate snapshot (risk 14.29, 1 finding) ingested live into ModelGate MCP over HTTP as `record_evaluation`; listed as `redline 0.1.0` evaluation and present in the model card | [docs/evidence/modelgate-integration.txt](docs/evidence/modelgate-integration.txt) |
+| ModelGate integration | Exported run with its recorded failing gate (`redline_gate_passed=0`, `redline_gate_source=1`; risk 14.29, 1 finding) ingested live into ModelGate MCP over HTTP as `record_evaluation`; listed as a `redline 0.1.0` evaluation and present in the model card | [docs/evidence/modelgate-integration.txt](docs/evidence/modelgate-integration.txt) |
 | Real browser dashboard check | Playwright + Microsoft Edge: 5 runs, 4 gates, run selection updates evidence, 0 overflow, 0 JS console errors | [docs/evidence/dashboard-browser-check.txt](docs/evidence/dashboard-browser-check.txt), [docs/images/console.png](docs/images/console.png) |
 | Docker image | built from repo; runs as uid 10001; `version`, `/healthz`, scan/set-baseline and gated scan inside container, API/UI/metrics checks | [docs/evidence/docker-run.txt](docs/evidence/docker-run.txt) |
 | Docker Compose | `docker compose up -d --build` -> healthy on `127.0.0.1:8765` -> `docker compose down -v` | [docs/evidence/docker-run.txt](docs/evidence/docker-run.txt) |

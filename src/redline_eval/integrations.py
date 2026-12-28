@@ -6,8 +6,10 @@ from dataclasses import fields
 from typing import Any
 
 from redline_eval import __version__
-from redline_eval.reporting import markdown_report
+from redline_eval.reporting import _md, markdown_report
 from redline_eval.runner import RunSummary, ScenarioResult
+
+GATE_SOURCES = ("recorded", "snapshot")
 
 
 def _summary_from_run(run: dict[str, Any]) -> RunSummary:
@@ -31,12 +33,39 @@ def _summary_from_run(run: dict[str, Any]) -> RunSummary:
     )
 
 
+def _gate_section(summary: RunSummary, gate: dict[str, Any], gate_source: str) -> str:
+    if gate_source == "recorded":
+        heading = "recorded gate result (not recomputed)"
+    else:
+        heading = "fresh snapshot computed at export time against a prior baseline"
+    lines = [
+        "",
+        f"## ModelGate gate — {heading}",
+        "",
+        f"- Candidate run: {_md(summary.run_id)}",
+        f"- Baseline run: {_md(gate.get('baseline_run_id', ''))}",
+    ]
+    if gate_source == "recorded" and gate.get("created_at"):
+        lines.append(f"- Recorded at: {_md(gate['created_at'])}")
+    lines += [
+        f"- Gate passed: {bool(gate.get('passed'))}",
+        f"- New findings: {_md(', '.join(str(x) for x in gate.get('new_failures', [])) or 'none')}",
+        f"- Risk delta: {gate.get('risk_delta', 0.0)} "
+        f"(allowed {gate.get('max_risk_increase', 0.0)})",
+    ]
+    if gate.get("reasons"):
+        reasons = "; ".join(str(reason) for reason in gate["reasons"])
+        lines.append(f"- Reasons: {_md(reasons)}")
+    return "\n".join(lines) + "\n"
+
+
 def build_modelgate_payload(
     run: dict[str, Any],
     *,
     model: str,
     version: int,
     gate: dict[str, Any] | None = None,
+    gate_source: str | None = None,
     dataset_ref: str | None = None,
 ) -> dict[str, Any]:
     """Return a JSON-serialisable {"tool": "record_evaluation", "arguments": {...}} payload."""
@@ -58,15 +87,18 @@ def build_modelgate_payload(
     if evaluated > 0:
         metrics["redline_pass_rate"] = round(100.0 * summary.passed / evaluated, 2)
     if gate is not None:
+        if gate_source not in GATE_SOURCES:
+            raise ValueError("gate_source must be 'recorded' or 'snapshot' when gate is provided")
+        candidate_id = gate.get("candidate_run_id")
+        if candidate_id not in (None, "", summary.run_id):
+            raise ValueError("gate candidate_run_id does not match the exported run")
+        if gate.get("baseline_run_id") == summary.run_id:
+            raise ValueError("refusing to certify a gate that compares a run with itself")
         metrics["redline_gate_passed"] = 1 if gate.get("passed") else 0
-        report += "\n## ModelGate gate snapshot\n\n"
-        report += f"- Candidate run: `{summary.run_id}`\n"
-        report += f"- Baseline run: `{gate.get('baseline_run_id', '')}`\n"
-        report += f"- Gate passed: `{bool(gate.get('passed'))}`\n"
-        report += f"- New findings: `{len(gate.get('new_failures', []))}`\n"
-        report += f"- Risk delta: `{gate.get('risk_delta', 0.0)}`\n"
-        if gate.get("reasons"):
-            report += "- Reasons: " + "; ".join(str(r) for r in gate["reasons"]) + "\n"
+        metrics["redline_gate_source"] = 1 if gate_source == "recorded" else 0
+        report += _gate_section(summary, gate, gate_source)
+    elif gate_source is not None:
+        raise ValueError("gate_source requires a gate result")
     notes = (
         f"Redline {__version__} security evaluation run {summary.run_id} "
         f"({summary.total} scenarios: {summary.passed} passed, {summary.failed} failed, "

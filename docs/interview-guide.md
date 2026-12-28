@@ -86,7 +86,7 @@ pack.json ──validate──▶ scenarios
 - CLI numeric inputs are validated: `--timeout` finite and > 0, `--max-risk-increase` finite and ≥ 0; a zero/NaN value exits 2 instead of raising or weakening the gate.
 - `--fail-on-findings` exits 1 if any scenario fails **or errors** (also after gate evaluation so gate evidence is recorded).
 - Tested with Typer `CliRunner` including exit codes 0/1/2.
-- `export-modelgate --db DB --run latest --model fraud-detector --version 1 --out payload.json` builds a `record_evaluation` MCP payload with `redline_risk_score`, scenario counts, pass rate, optional `redline_gate_passed` and the full Markdown report. I verified it live against ModelGate MCP over Streamable HTTP: the evaluation was accepted, listed under `list_evaluations`, and appears in the generated model card. Redline never handles the ModelGate token; sending the payload is the caller's action.
+- `export-modelgate --db DB --run latest --model fraud-detector --version 1 --out payload.json` builds a `record_evaluation` MCP payload with `redline_risk_score`, scenario counts, pass rate, optional gate metrics (`redline_gate_passed`, `redline_gate_source`) and the full Markdown report. By default it attaches the latest **recorded** gate for that run; otherwise it computes a clearly labelled **snapshot** only against a distinct stored baseline. A run that is itself the baseline gets no gate metrics, and self-comparison is rejected — an earlier export version could label a self-comparison as a pass, which the reviewer caught and is now a regression test. I verified the payload live against ModelGate MCP over Streamable HTTP: accepted, listed under `list_evaluations`, present in the generated model card. Redline never handles the ModelGate token; sending the payload is the caller's action.
 - CI (GitHub Actions): Ruff lint/format, pytest with coverage gate, then a Docker build job that runs `redline version` in the image.
 
 ## Demo walkthrough (5 minutes)
@@ -96,7 +96,7 @@ pack.json ──validate──▶ scenarios
 3. `python examples/demo_workflow.py --db demo.db` — baseline, two leaky candidates, hardened pass promoted to baseline, then a medium-severity roleplay regression.
 4. Show gate output: fail reasons list new findings and risk delta; exit code 1.
 5. `redline dashboard --db demo.db` — console: stats, risk trend, gate list, click runs to show evidence, baseline.
-6. Show `docs/evidence/` transcripts and CI run; mention 38 tests, ~92% coverage, real-browser check, Docker build.
+6. Show `docs/evidence/` transcripts and CI run; mention 40 tests, ~92% coverage, real-browser check, Docker build.
 7. `redline list-scenarios --scenarios scenarios/agent-pack.json` and `redline scan --scenarios scenarios/agent-pack.json --target fake` — two two-turn probes, both safely refused (risk 0).
 8. `redline export-modelgate --db demo.db --run latest --model fraud-detector --version 1 --out payload.json` — show the `record_evaluation` payload and the live ModelGate ingest evidence.
 

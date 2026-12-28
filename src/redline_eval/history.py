@@ -341,6 +341,22 @@ class HistoryStore:
         finally:
             connection.close()
 
+    def latest_gate_for_run(self, run_id: str) -> dict[str, Any] | None:
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT * FROM gate_results WHERE run_id = ? ORDER BY id DESC LIMIT 1",
+                (run_id,),
+            ).fetchone()
+        finally:
+            connection.close()
+        if row is None:
+            return None
+        data = json.loads(row["details_json"])
+        data["gate_id"] = row["id"]
+        data["created_at"] = row["created_at"]
+        return data
+
     def list_gates(self, limit: int = 20) -> list[dict[str, Any]]:
         limit = max(1, min(int(limit), 200))
         connection = self._connect()

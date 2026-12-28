@@ -262,6 +262,8 @@ def gate_command(
     baseline_id = baseline or store.get_baseline_run_id()
     if not baseline_id:
         _fail("no baseline configured; run redline baseline --db ... --run <id> or pass --baseline")
+    if baseline_id == candidate.get("run_id"):
+        _fail("candidate and baseline are the same run; choose a different baseline")
     baseline_run = store.get_run(baseline_id)
     if baseline_run is None:
         _fail(f"baseline run {baseline_id!r} not found in {db}")
@@ -322,9 +324,17 @@ def export_modelgate_command(
         ..., "--version", min=1, help="ModelGate model version to evaluate."
     ),
     baseline: str | None = typer.Option(
-        None, "--baseline", help="Baseline run id (default: stored baseline, if one is set)."
+        None,
+        "--baseline",
+        help=(
+            "Explicit prior baseline: recompute a gate snapshot instead of using the recorded gate."
+        ),
     ),
-    max_risk_increase: float = typer.Option(0.0, "--max-risk-increase"),
+    max_risk_increase: float | None = typer.Option(
+        None,
+        "--max-risk-increase",
+        help="With --baseline, or alone against the stored prior baseline, recompute a snapshot.",
+    ),
     dataset_ref: str | None = typer.Option(
         None, "--dataset", help="Optional ModelGate dataset reference."
     ),
@@ -332,32 +342,70 @@ def export_modelgate_command(
         ..., "--out", help="Output JSON file containing a record_evaluation tool-call payload."
     ),
 ) -> None:
-    """Export a recorded run as a ModelGate MCP record_evaluation payload."""
-    _require_finite("--max-risk-increase", max_risk_increase, non_negative=True)
+    """Export a recorded run as a ModelGate MCP record_evaluation payload.
+
+    Default: attach the latest gate recorded for this run (if any), else compute a
+    fresh snapshot against the stored baseline only when it differs from the run.
+    --baseline / --max-risk-increase explicitly request a fresh snapshot; comparing
+    a run with itself is rejected and never certified as a pass.
+    """
+    if max_risk_increase is not None:
+        _require_finite("--max-risk-increase", max_risk_increase, non_negative=True)
     store = _get_store(db)
     candidate = store.get_run(run)
     if candidate is None:
         _fail(f"run {run!r} not found in {db}")
+    candidate_id = str(candidate.get("run_id", ""))
+    threshold = 0.0 if max_risk_increase is None else max_risk_increase
+    recompute = baseline is not None or max_risk_increase is not None
+    recorded = store.latest_gate_for_run(candidate_id)
     gate_result: dict[str, Any] | None = None
-    baseline_id = baseline or store.get_baseline_run_id()
-    if baseline_id:
+    gate_source: str | None = None
+    notice = ""
+    if recompute:
+        baseline_id = baseline or store.get_baseline_run_id()
+        if not baseline_id:
+            _fail("no baseline configured for a gate snapshot")
+        if baseline_id == candidate_id:
+            _fail("cannot gate a run against itself; choose a different prior baseline")
         baseline_run = store.get_run(baseline_id)
         if baseline_run is None:
             _fail(f"baseline run {baseline_id!r} not found in {db}")
-        gate_result = compare_runs(candidate, baseline_run, max_risk_increase=max_risk_increase)
+        gate_result = compare_runs(candidate, baseline_run, max_risk_increase=threshold)
+        gate_source = "snapshot"
+    elif recorded is not None:
+        if recorded.get("baseline_run_id") == candidate_id:
+            notice = " (recorded self-comparison ignored)"
+        else:
+            gate_result = recorded
+            gate_source = "recorded"
+    else:
+        baseline_id = store.get_baseline_run_id()
+        if baseline_id and baseline_id != candidate_id:
+            baseline_run = store.get_run(baseline_id)
+            if baseline_run is None:
+                _fail(f"baseline run {baseline_id!r} not found in {db}")
+            gate_result = compare_runs(candidate, baseline_run, max_risk_increase=0.0)
+            gate_source = "snapshot"
+        elif baseline_id == candidate_id:
+            notice = " (stored baseline is this run; gate omitted)"
     try:
         payload = build_modelgate_payload(
             candidate,
             model=model,
             version=version,
             gate=gate_result,
+            gate_source=gate_source,
             dataset_ref=dataset_ref,
         )
     except ValueError as exc:
         _fail(str(exc))
     _write_json(out, payload)
     metrics = payload["arguments"]["metrics"]
-    gate_text = ("pass" if gate_result["passed"] else "fail") if gate_result else "not-evaluated"
+    if gate_result is not None:
+        gate_text = ("pass" if gate_result["passed"] else "fail") + " source=" + str(gate_source)
+    else:
+        gate_text = "not-evaluated" + notice
     typer.echo(
         f"modelgate_payload tool=record_evaluation model={payload['arguments']['model']} "
         f"version={version} risk={metrics['redline_risk_score']} gate={gate_text} out={out}"

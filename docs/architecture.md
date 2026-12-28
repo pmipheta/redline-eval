@@ -47,7 +47,7 @@ flowchart LR
 | `gate.py` | Pure `compare_runs(candidate, baseline, max_risk_increase)` over stored run dictionaries or `RunSummary` objects. |
 | `history.py` | SQLite WAL store; per-operation connections; schema v1; run save/list/get/delete, baseline pointer, gate results, counts. |
 | `reporting.py` | JSON serialisation, Markdown table with escaped pipes/newlines in every dynamic structural field, SARIF 2.1.0 with one rule per category, per-failure and per-error results, and `invocations[].executionSuccessful` / `toolExecutionNotifications` for errors. |
-| `integrations.py` | `build_modelgate_payload(run, model, version, gate=None, dataset_ref=None)` rebuilds a summary from stored JSON and emits a `{"tool": "record_evaluation", "arguments": {...}}` payload with `redline_*` metrics (risk score, counts, pass rate, optional gate snapshot) and the Markdown report; no network/token handling in this module. |
+| `integrations.py` | `build_modelgate_payload(run, model, version, gate=None, gate_source=None, dataset_ref=None)` rebuilds a summary from stored JSON and emits a `{"tool": "record_evaluation", "arguments": {...}}` payload with `redline_*` metrics (risk score, counts, pass rate, and `redline_gate_passed`/`redline_gate_source` when a gate is attached) and the Markdown report. Gates must carry an explicit `recorded` or `snapshot` source, match the exported run, and never compare a run with itself; gate snapshot fields are Markdown-escaped. No network/token handling in this module. |
 | `web.py` | FastAPI app factory `create_app(db_path, allowed_hosts=None)`: static console HTML, read-only JSON API, health and Prometheus metrics; TrustedHostMiddleware Host allowlist, security headers/CSP. |
 | `cli.py` | Typer commands and exit-code policy, including `export-modelgate` (payload export only; caller sends it with a ModelGate operator token). Imports Uvicorn only when `dashboard` is invoked. |
 
@@ -90,6 +90,8 @@ Unresolved `verdict="error"` results are excluded from both numerator and denomi
 - `incomplete`, `error_scenarios`, `risk_delta`, counts, threshold, baseline/candidate run ids, and human-readable `reasons`.
 
 The gate is intentionally stricter than pure risk comparison: a new finding can fail even when risk falls (for example a new low finding while a critical finding was fixed), and removing scenarios from a pack can silently drop findings from the denominator. Pin the pack version/content alongside runs in CI (the `scenario_pack` path is stored, not the pack hash — a known limitation).
+
+`redline gate` (and `scan --gate`) reject comparing a run with itself: `baseline_id == candidate.run_id` exits 2. Export (`export-modelgate`) prefers the latest recorded gate for the run; if none exists it computes a snapshot only against a **distinct** stored baseline. A run that is the stored baseline is exported without gate metrics, and an explicit `--baseline`/`--max-risk-increase` recompute rejects self-comparison. The ModelGate payload records the source in `redline_gate_source` (1 recorded, 0 snapshot) and in the report heading.
 
 ## Persistence
 
@@ -137,5 +139,5 @@ TrustedHostMiddleware rejects unexpected `Host` headers (default allowlist `127.
 - Async runner tests for fake/scripted targets, timeouts, retries, risk with errors, multi-turn history/combined-reply scoring/turn-numbered errors, and mock-transport OpenAI adapter (URL, auth header, payload, `/v1` base, content parts, malformed responses, full-conversation messages).
 - CLI tests via Typer's `CliRunner` covering persistence, baseline/gate exit codes, history/show JSON and error paths.
 - API tests via FastAPI/Starlette `TestClient` covering empty and populated ledgers, security headers, CSP/Host allowlist, 404/422 handling and metrics.
-- Integration export tests cover payload shape, metrics/report/gate snapshot, missing/explicit baselines and CLI validation. A live check outside the unit suite ran the generated payload through a real ModelGate MCP endpoint over HTTP (evidence in `docs/evidence/modelgate-integration.txt`).
+- Integration export tests cover payload shape, metrics/report, recorded vs snapshot gate provenance, self-baseline protection, Markdown escaping of gate fields, missing/explicit baselines and CLI validation. A live check outside the unit suite ran the generated payload through a real ModelGate MCP endpoint over HTTP (evidence in `docs/evidence/modelgate-integration.txt`).
 - A real-browser check (Playwright + Edge) is run separately and its transcript/screenshot are committed under `docs/evidence`, because adding a browser toolchain to the test extra would bloat CI; the GitHub workflow runs lint, format, tests/coverage and a Docker build.
