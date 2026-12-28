@@ -241,6 +241,7 @@ def test_dashboard_api_metrics_and_security_headers(tmp_path):
     client = TestClient(create_app(db))
     health = client.get("/healthz")
     assert health.status_code == 200 and health.json() == {"status": "ok"}
+    assert client.get("/favicon.ico").status_code == 204
     index = client.get("/")
     assert (
         index.status_code == 200

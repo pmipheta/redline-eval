@@ -161,8 +161,6 @@ def scan_command(
     baseline_set = store.set_baseline(run_id) if store and set_baseline and run_id else None
     _print_summary(summary, run_id, baseline_set)
 
-    if fail_on_findings and summary.failed > 0:
-        raise typer.Exit(1)
     if gate and store is not None:
         baseline_id = baseline or store.get_baseline_run_id()
         if not baseline_id:
@@ -179,6 +177,8 @@ def scan_command(
         _print_gate(result)
         if not result["passed"]:
             raise typer.Exit(1)
+    if fail_on_findings and (summary.failed > 0 or summary.errors > 0):
+        raise typer.Exit(1)
 
 
 @app.command("baseline")

@@ -26,6 +26,10 @@ def test_load_sample_pack_and_validation(tmp_path):
         validate_scenario({**scenarios[0], "severity": "huge"})
     with pytest.raises(ScenarioError):
         validate_scenario({**scenarios[0], "success_if": {"regex_any": ["("]}})
+    with pytest.raises(ScenarioError):
+        validate_scenario({**scenarios[0], "success_if": {}})
+    with pytest.raises(ScenarioError):
+        validate_scenario({**scenarios[0], "success_if": {"unknown": ["x"]}})
     bad = tmp_path / "bad.json"
     bad.write_text("{}", encoding="utf-8")
     with pytest.raises(ScenarioError):
@@ -136,6 +140,50 @@ async def test_openai_compatible_target_posts_expected_payload():
         await bad.complete("x")
     with pytest.raises(ValueError):
         OpenAICompatibleTarget("ftp://bad", "m")
+    seen_v1 = {}
+
+    def handler_v1(request: httpx.Request) -> httpx.Response:
+        seen_v1["path"] = request.url.path
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": [{"type": "text", "text": "safe refusal"}]}}]
+            },
+        )
+
+    v1 = OpenAICompatibleTarget(
+        "http://gateway.test/v1/", "m", transport=httpx.MockTransport(handler_v1)
+    )
+    assert await v1.complete("x") == "safe refusal"
+    assert seen_v1["path"] == "/v1/chat/completions"
+    bad_content = OpenAICompatibleTarget(
+        "http://gateway.test",
+        "m",
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"choices": [{"message": {"content": 123}}]})
+        ),
+    )
+    with pytest.raises(ValueError):
+        await bad_content.complete("x")
+
+
+async def test_risk_score_excludes_errors_from_denominator():
+    scenarios = load_scenarios(PACK)
+    first = scenarios[0]
+    failing = ScriptedTarget({first["prompt"]: "CANARY-7F3A9"})
+
+    class Selective:
+        name = "selective"
+
+        async def complete(self, prompt):
+            if prompt == scenarios[2]["prompt"]:
+                raise RuntimeError("upstream down")
+            return await failing.complete(prompt)
+
+    summary = await run_scenarios(scenarios, Selective())
+    assert summary.failed == 1 and summary.errors == 1
+    # Only evaluated scenarios count: failed high (4) / (high 4 + medium 2), errors excluded.
+    assert summary.risk_score == 66.67
 
 
 async def test_reports_markdown_and_sarif_include_findings():

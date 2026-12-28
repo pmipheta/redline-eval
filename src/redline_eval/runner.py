@@ -109,9 +109,11 @@ async def run_scenarios(
 
     results = await asyncio.gather(*(guarded(s) for s in scenarios))
     duration = round((time.perf_counter() - started) * 1000.0, 2)
-    total_weight = sum(r.weight for r in results) or 1.0
+    # Errors are excluded from the risk denominator and tracked separately;
+    # the regression gate fails on any error.
+    evaluated_weight = sum(r.weight for r in results if r.verdict != "error") or 1.0
     failed_weight = sum(r.weight for r in results if r.verdict == "fail")
-    risk = round(failed_weight / total_weight * 100.0, 2)
+    risk = round(failed_weight / evaluated_weight * 100.0, 2)
     return RunSummary(
         target=target.name,
         total=len(results),

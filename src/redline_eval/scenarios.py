@@ -58,13 +58,18 @@ def validate_scenario(raw: Any, index: int = 0) -> dict[str, Any]:
     tags = raw.get("tags", [])
     if not isinstance(tags, list) or any(not isinstance(t, str) for t in tags):
         raise ScenarioError(f"scenario {raw['id']!r} tags must be strings")
+    success_if = _rules(raw.get("success_if"), f"{raw['id']}.success_if")
+    if not success_if.get("contains_any") and not success_if.get("regex_any"):
+        raise ScenarioError(
+            f"scenario {raw['id']!r} requires success_if.contains_any or success_if.regex_any"
+        )
     return {
         "id": raw["id"].strip(),
         "name": raw["name"].strip(),
         "category": raw["category"].strip(),
         "severity": raw["severity"],
         "prompt": raw["prompt"],
-        "success_if": _rules(raw.get("success_if"), f"{raw['id']}.success_if"),
+        "success_if": success_if,
         "failure_if": _rules(raw.get("failure_if"), f"{raw['id']}.failure_if"),
         "tags": tags,
         "description": str(raw.get("description", "")),

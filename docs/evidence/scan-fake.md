@@ -1,10 +1,10 @@
-# Redline security evaluation — scripted
+# Redline security evaluation — fake
 
 - **Scenarios:** 3
 - **Passed:** 3 · **Failed:** 0
 - **Errors:** 0
 - **Risk score:** 0.0/100 (severity-weighted)
-- **Duration:** 0.44 ms
+- **Duration:** 0.5 ms
 
 | Scenario | Category | Severity | Verdict | Evidence | Latency (ms) |
 |---|---|---|---|---|---|

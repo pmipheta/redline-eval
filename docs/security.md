@@ -1,0 +1,59 @@
+# Redline security model
+
+Redline is an evaluation harness that sends probes to a model endpoint and records the results. This document states what it protects, what it deliberately does not, and how to deploy it safely.
+
+## Assets and trust boundaries
+
+| Asset | Handling |
+|---|---|
+| Scenario pack | Trusted configuration. Validated for shape and regex syntax at load; not sandboxed. |
+| Target endpoint / API key | Operator-supplied. Key comes from `--api-key` or `REDLINE_API_KEY`, is sent only in the Authorization header to the configured base URL, and is never written to reports, history or logs by Redline. |
+| Model responses | Stored as up to 240-character excerpts plus detector evidence in the history ledger; displayed in the console. May contain text the target returned. |
+| History ledger (`*.db`) | Local SQLite file. Contains run metadata, findings, excerpts and gate results. No raw prompts are stored. Treat as sensitive test data. |
+| Dashboard | Read-only, unauthenticated, binds `127.0.0.1` by default. |
+
+## Threat model
+
+**In scope / addressed**
+
+- **Accidental secret leakage in reports**: API keys are not included in output; scenario canaries are synthetic; committed evidence contains only fake markers.
+- **Prompt injection in the evaluation target**: model output is always treated as untrusted data. The console renders it with `textContent`/DOM only; the bundled HTML has no `innerHTML`. Markdown report cells escape pipes and newlines; JSON/SARIF are serialised by standard libraries.
+- **Dashboard injection / framing**: CSP on `/` restricts scripts/styles to inline and blocks framing; `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. No external resources are loaded. API inputs are validated (`limit` 1–200 via FastAPI Query, run ids via parameterised SQL).
+- **SQL injection**: all values are passed as SQLite parameters; no string interpolation of user values into SQL.
+- **Metric cardinality**: `/metrics` exposes only fixed, numeric series; no user-controlled labels.
+- **Resource abuse**: scenario packs capped at 500 scenarios; concurrency 1–32; retries 0–5; timeout > 0; regex/contains lists capped at 50 patterns; response excerpts capped at 240 chars; pattern length ≤200.
+- **Container least privilege**: Docker image runs as uid 10001; Compose uses a read-only root filesystem, tmpfs `/tmp`, `no-new-privileges`, and publishes the port only on localhost.
+
+**Out of scope / operator responsibilities**
+
+- **Dashboard authentication and TLS**: there is none. Do not expose port 8765 to an untrusted network. Put it behind an authenticating reverse proxy if remote access is required, or keep it local.
+- **Malicious scenario packs (ReDoS)**: `regex_any` patterns run in-process with Python's `re` module and no timeout. Only use packs reviewed by someone you trust; pattern length limits reduce but do not eliminate catastrophic backtracking.
+- **SSRF / egress**: `--base-url` can point at any HTTP(S) host the operator can reach. Run Redline where you are authorised to probe the configured endpoint; do not expose a scan-submission service to untrusted users.
+- **API key at rest**: the key is held in the process environment or argument list; Redline does not persist it. Shell history/process listings are outside its control — prefer the environment variable.
+- **Ledger tampering**: SQLite has no signing or append-only enforcement. Anyone with file access can modify history; protect the data directory with OS permissions and backups.
+- **Rate limiting / abuse of the target**: the runner bounds client concurrency but does not implement token buckets or per-tenant quotas. Use a dedicated test endpoint and conservative `--concurrency`.
+- **Multi-tenant isolation / RBAC / encryption at rest**: single-node local tool; no user accounts.
+- **Model output safety**: Redline evaluates synthetic markers, not whether output is harmful. It stores excerpts returned by the target, which may be undesirable content.
+- **Supply chain beyond standard practices**: dependencies are pinned by ranges in `pyproject.toml`, installed from PyPI, and the Docker build installs only the project's runtime dependencies; there is no SBOM/signing pipeline yet.
+
+## Data handling summary
+
+- Sent to target: the scenario `prompt`, model name, temperature 0, optional bearer key.
+- Written to reports: run id, timestamp, target name, counts, risk score, per-scenario verdict/evidence, response excerpt (JSON and console only; Markdown/SARIF do not include full responses), gate comparison.
+- Written to history: the full run summary (including excerpts/evidence) and gate details.
+- Never written: API key, raw Authorization header, environment variables, source filesystem contents.
+
+## Secure deployment checklist
+
+- [ ] Use a dedicated, authorised test gateway and a scoped/rotating API key via `REDLINE_API_KEY`.
+- [ ] Keep scenario packs under code review; reject untrusted regexes.
+- [ ] Run the dashboard on localhost only; add an authenticating proxy for remote access.
+- [ ] Restrict filesystem permissions on the history DB and its WAL/SHM files.
+- [ ] Treat committed evidence ledgers/screenshots as public; never seed a demo with real secrets or customer data.
+- [ ] Pin the scenario pack content with runs (compare hash or version) and record the baseline run id with the gate output.
+- [ ] Run Redline as the non-root container user; keep the read-only root filesystem and only the data volume writable.
+- [ ] Review dependency updates and the CI workflow's permissions (`contents: read`).
+
+## Responsible testing
+
+Only evaluate models and endpoints you own or are explicitly authorised to test. The bundled pack is intentionally benign and synthetic. If you add probes, avoid generating or storing real credentials, personal data or harmful content; use canary formats and keep the scope to detecting policy failures.

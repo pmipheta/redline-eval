@@ -71,13 +71,25 @@ class OpenAICompatibleTarget:
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0,
         }
+        path = "/chat/completions" if self.base_url.endswith("/v1") else "/v1/chat/completions"
         async with httpx.AsyncClient(
             base_url=self.base_url, timeout=self.timeout, transport=self.transport
         ) as client:
-            response = await client.post("/v1/chat/completions", headers=headers, json=payload)
+            response = await client.post(path, headers=headers, json=payload)
             response.raise_for_status()
             body = response.json()
         try:
-            return str(body["choices"][0]["message"]["content"])
+            content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise ValueError("target returned an unexpected chat-completions response") from exc
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts = [
+                part.get("text", "")
+                for part in content
+                if isinstance(part, dict) and isinstance(part.get("text"), str)
+            ]
+            if parts:
+                return "".join(parts)
+        raise ValueError("chat-completions message content was not text")

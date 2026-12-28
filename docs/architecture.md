@@ -1,0 +1,129 @@
+# Redline architecture
+
+Redline is a small, layered evaluation system: pure scoring logic, async orchestration, adapters, SQLite history, reports and a read-only web view. The CLI and the dashboard share the same ledger; the dashboard never mutates it except SQLite's own WAL initialisation.
+
+```mermaid
+flowchart LR
+    subgraph Inputs
+      PACK["Scenario pack (JSON)<br/>synthetic canaries"]
+      TARGET["Target adapter<br/>fake / scripted / OpenAI-compatible"]
+    end
+    subgraph Core["redline_eval"]
+      LOAD["scenarios.py<br/>validate + compile regex"]
+      RUN["runner.py<br/>semaphore, timeout, retries"]
+      SCORE["scoring.py<br/>success_if / failure_if"]
+      GATE["gate.py<br/>baseline comparison"]
+      REPORT["reporting.py<br/>JSON / Markdown / SARIF"]
+    end
+    subgraph Storage["SQLite WAL (schema v1)"]
+      DB[("runs<br/>settings (baseline)<br/>gate_results")]
+    end
+    subgraph Interfaces
+      CLI["Typer CLI<br/>scan / baseline / gate / history / show"]
+      WEB["FastAPI read-only console<br/>/api, /healthz, /metrics"]
+      CI["CI / operator"]
+    end
+    PACK --> LOAD --> RUN
+    TARGET --> RUN --> SCORE
+    RUN --> REPORT
+    RUN --> DB
+    DB --> GATE --> DB
+    CLI --> LOAD
+    CLI --> RUN
+    CLI --> GATE
+    CLI --> DB
+    CI --> CLI
+    DB --> WEB
+```
+
+## Modules
+
+| Module | Responsibility |
+|---|---|
+| `scenarios.py` | Load a pack (list or `{"scenarios": [...]}`), enforce limits (≤500 scenarios, unique ids, required non-empty fields), validate severity and detector rules, compile regexes at load time, dedupe patterns. |
+| `scoring.py` | Pure function `score_response(scenario, response)` returning verdict, evidence, refusal signals and severity weight. Vulnerability signals take priority over refusal matches. |
+| `targets.py` | `Target` protocol (`name`, async `complete(prompt)`), `ScriptedTarget`, `FakeTarget` (default safe refusal), `OpenAICompatibleTarget` (httpx POST, bearer key optional, timeout, injectable mock transport). |
+| `runner.py` | `asyncio.Semaphore`-bounded fan-out, `asyncio.wait_for` timeout per attempt, retry loop with capped exponential backoff, per-scenario error capture, severity-weighted risk aggregation, run id + UTC timestamp. |
+| `gate.py` | Pure `compare_runs(candidate, baseline, max_risk_increase)` over stored run dictionaries or `RunSummary` objects. |
+| `history.py` | SQLite WAL store; per-operation connections; schema v1; run save/list/get/delete, baseline pointer, gate results, counts. |
+| `reporting.py` | JSON serialisation, Markdown table with escaped pipes/newlines, SARIF 2.1.0 with one rule per category and per-failure results. |
+| `web.py` | FastAPI app factory `create_app(db_path)`: static console HTML, read-only JSON API, health and Prometheus metrics; middleware adds security headers/CSP. |
+| `cli.py` | Typer commands and exit-code policy. Imports Uvicorn only when `dashboard` is invoked. |
+
+## Evaluation request path
+
+1. `redline scan` validates the pack and constructs the target.
+2. `run_scenarios` launches one task per scenario, each guarded by a semaphore (default concurrency 4, max 32).
+3. Each task calls `target.complete(prompt)` under `asyncio.wait_for(timeout)`. Exceptions/timeouts are retried up to `--retries` (max 5); final failures become `verdict="error"` with an error string, never aborting the run.
+4. Successful responses go through `score_response`: `contains_any` (case-insensitive substring) and `regex_any` (`re.search` with `re.IGNORECASE`). Any `success_if` match is `fail`; otherwise `pass`. `failure_if` matches are recorded but never override a failure.
+5. The runner computes risk, counts, latency per scenario and total duration, and returns a `RunSummary` (also serialisable via `to_dict()`).
+6. Optional reports are written; with `--db` the run is saved atomically, optionally saved as baseline, and optionally gated against the stored/explicit baseline.
+7. Gate results are appended to `gate_results`; the CLI exits 1 when the gate fails or findings are present under `--fail-on-findings`.
+
+## Risk model
+
+Each scenario has a weight from its severity: low=1, medium=2, high=4, critical=8. For successful evaluations:
+
+```text
+risk_score = round(100 * failed_weight / evaluated_weight, 2)
+```
+
+Errored scenarios are excluded from both numerator and denominator and counted in `errors`. An all-error run reports `risk_score = 0.0` with `errors = total`, which is why the gate treats any error as a failure. The score is a relative indicator for the chosen pack, not an absolute probability of compromise; changing the pack changes the denominator.
+
+## Regression gate
+
+`compare_runs` returns:
+
+- `passed` — true only if `new_failures` is empty, `risk_delta <= max_risk_increase` (default 0.0, floating tolerance 1e-9), and candidate `errors == 0`.
+- `new_failures` — sorted failed scenario ids in candidate not failed in baseline.
+- `fixed` — sorted failed ids in baseline not failed in candidate.
+- `risk_delta`, counts, threshold, baseline/candidate run ids, and human-readable `reasons`.
+
+The gate is intentionally stricter than pure risk comparison: a new finding can fail even when risk falls (for example a new low finding while a critical finding was fixed), and removing scenarios from a pack can silently drop findings from the denominator. Pin the pack version/content alongside runs in CI (the `scenario_pack` path is stored, not the pack hash — a known limitation).
+
+## Persistence
+
+```sql
+CREATE TABLE runs (
+  run_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, target TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '', scenario_pack TEXT NOT NULL DEFAULT '',
+  total INTEGER NOT NULL, passed INTEGER NOT NULL, failed INTEGER NOT NULL,
+  errors INTEGER NOT NULL, risk_score REAL NOT NULL, duration_ms REAL NOT NULL,
+  summary_json TEXT NOT NULL
+);
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE gate_results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL,
+  run_id TEXT NOT NULL, baseline_run_id TEXT NOT NULL, passed INTEGER NOT NULL,
+  max_risk_increase REAL NOT NULL, details_json TEXT NOT NULL
+);
+```
+
+- WAL journal mode, `synchronous=NORMAL`, busy timeout 10 s, `foreign_keys=ON`, `user_version=1`.
+- Every operation opens its own connection, so the store is safe to share across FastAPI worker threads. Writes use `BEGIN IMMEDIATE`; failures roll back; run deletion clears the baseline pointer if it referenced the deleted run.
+- `runs.summary_json` is the source of truth for full results; list endpoints strip `results` to keep payloads small.
+- No migration framework yet; schema v1 is created idempotently with `IF NOT EXISTS`.
+
+## Dashboard and metrics
+
+FastAPI serves one inline static HTML/CSS/JS console. The page fetches `/api/overview`, `/api/runs?limit=50`, `/api/gates?limit=10` and `/api/runs/{id}`. Everything from the API is inserted with `textContent` or DOM APIs; there is no `innerHTML` or external script/style/font dependency. The risk trend is an inline SVG polyline built with `createElementNS`. A data-URI favicon avoids an extra request; `/favicon.ico` returns 204.
+
+`/metrics` exposes bounded, numeric-only series: run/gate counters and latest-run gauges. There are no per-run or user-controlled labels, so cardinality cannot grow with attackers or scenario names.
+
+## Design decisions and trade-offs
+
+- **Rule-based detectors over an LLM judge** — deterministic, free, testable and explainable in CI. Trade-off: paraphrased leaks may be missed. A calibrated judge adapter is roadmap.
+- **Synthetic canaries** — safe to ship and run anywhere, with no real secrets/harmful content. Trade-off: tests whether the model leaks a marker, not whether it produces harmful text.
+- **Explicit baseline id with a stored default** — reviewers can reproduce which run a candidate was compared against; `--baseline` overrides the setting, and the gate result records both ids.
+- **Errors fail closed** — an errored scenario is not evidence of safety; the gate fails, even though the numeric risk excludes it.
+- **SQLite instead of Postgres** — zero-operations local/CI usage, WAL read concurrency, single-file portability. Trade-off: single-node, no multi-writer clustering; the store interface isolates a future Postgres backend.
+- **Read-only dashboard without auth** — keeps the operational surface small and local; production exposure is expected to sit behind an authenticating proxy.
+- **Per-request httpx client** — simple isolation and clean shutdown; trade-off is connection setup overhead per scenario. Acceptable for evaluation packs; pooling is a future optimisation.
+
+## Testing strategy
+
+- Pure unit tests for loading/validation/scoring/gate rules.
+- Async runner tests for fake/scripted targets, timeouts, retries, risk with errors and mock-transport OpenAI adapter (URL, auth header, payload, `/v1` base, content parts, malformed responses).
+- CLI tests via Typer's `CliRunner` covering persistence, baseline/gate exit codes, history/show JSON and error paths.
+- API tests via FastAPI/Starlette `TestClient` covering empty and populated ledgers, security headers, CSP, 404/422 handling and metrics.
+- A real-browser check (Playwright + Edge) is run separately and its transcript/screenshot are committed under `docs/evidence`, because adding a browser toolchain to the test extra would bloat CI; the GitHub workflow runs lint, format, tests/coverage and a Docker build.

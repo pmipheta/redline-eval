@@ -1,0 +1,2 @@
+﻿REDLINE_UI_OK | runs=5 | gates=4 | run-selection=ok | overflow=0 | screenshot=C:\Users\princ\OneDrive\Documents\deepseek-harness\default-workspace\redline-eval\docs\images\console.png
+

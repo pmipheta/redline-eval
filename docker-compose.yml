@@ -1,0 +1,17 @@
+services:
+  redline:
+    build: .
+    image: redline-eval:local
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - redline-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  redline-data:

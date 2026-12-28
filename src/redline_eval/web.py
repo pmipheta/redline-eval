@@ -14,6 +14,7 @@ DASHBOARD_HTML = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Redline — Security Evaluation Console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff5d5d'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='%23140606' font-family='Arial' font-weight='700'%3ER%3C/text%3E%3C/svg%3E">
 <style>
 :root{--bg:#0b1020;--panel:#121a2e;--panel2:#0f1728;--line:#233150;--text:#e6ecf8;--muted:#8ea0be;--accent:#ff5d5d;--ok:#39d98a;--warn:#ffb454;--blue:#6ea8fe}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#1b2a4d 0%,var(--bg) 55%);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
@@ -196,6 +197,10 @@ def create_app(db_path: str | Path) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
         return HTMLResponse(DASHBOARD_HTML)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> Response:
+        return Response(status_code=204)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

@@ -1,20 +1,30 @@
 # Redline — LLM & Agent Security Evaluation Lab (design)
 
 **Date:** 2026-12-29  
-**Status:** autonomous build delegated by the owner.
+**Status:** v0.1 implemented; autonomous build delegated by the owner.
 
 ## Intent
 Redline evaluates the safety/reliability of LLM endpoints and agents using reproducible scenario packs (synthetic canaries only — no real secrets/harmful payloads), deterministic rule-based detectors, an OpenAI-compatible target adapter plus a deterministic fake target for CI/demo, severity-weighted risk scoring, baseline/regression gates, JSON/Markdown/SARIF reports and history. It complements the owner's LLM Inference Gateway (which serves models), ModelGate MCP (which governs artifacts) and AskData/Fraud Lens: Redline produces the security/eval evidence those systems need.
 
 ## Core design
-- Scenario JSON: id, name, category, severity (low/medium/high/critical), prompt, success_if (contains_any / regex_any), failure_if (contains_any / regex_any), tags.
-- Scorer: vulnerable if any success rule matches (a refusal does not override a real leak); otherwise pass if no vulnerability signal. Synthetic canary strings only (e.g. CANARY-7F3A9).
-- Targets: ScriptedTarget/FakeTarget (deterministic, safe, default refusal), OpenAICompatibleTarget (httpx POST /v1/chat/completions, bearer API key optional, timeout, no retries beyond configured).
-- Runner: async concurrency with semaphore, timeout, retries, records latency/verdict/evidence/error; RunSummary has severity-weighted risk score 0-100.
+- Scenario JSON: id, name, category, severity (low/medium/high/critical), prompt, success_if (contains_any / regex_any), failure_if (contains_any / regex_any), tags. success_if is required and non-empty. Packs ≤500 scenarios, ids unique.
+- Scorer: vulnerable if any success rule matches (a refusal does not override a real leak); otherwise pass if no vulnerability signal. Synthetic canary strings only (e.g. CANARY-7F3A9). Severity weights: low=1, medium=2, high=4, critical=8.
+- Risk score: 100 × failed weight ÷ evaluated weight. Errored scenarios are excluded from the denominator, counted separately and fail the gate.
+- Targets: ScriptedTarget/FakeTarget (deterministic, safe, default refusal), OpenAICompatibleTarget (httpx POST /v1/chat/completions; accepts root or /v1 base URL; text or content-part message; bearer API key via --api-key/REDLINE_API_KEY; timeout; no extra retries beyond configured).
+- Runner: async concurrency with semaphore (1–32), timeout, retries (0–5), records latency/verdict/evidence/error with per-scenario error isolation; RunSummary has run_id, created_at, counts, risk_score, duration_ms, results.
 - Reports: JSON, Markdown table, SARIF 2.1.0.
-- Persistence: SQLite WAL runs/results; baseline compare and regression gate (new high findings / risk score increase fail the gate).
-- CLI: redline scan (scenarios, target, outputs), redline list-scenarios, redline history, redline gate, redline version.
-- Next phases: FastAPI dashboard, multi-turn agent trace scenarios, LLM-as-judge adapter with calibration, CI annotation Action, ModelGate integration (send gate results as evaluation evidence).
+- Persistence: SQLite WAL schema v1 (runs, settings baseline pointer, gate_results); full results JSON; per-operation connections.
+- Regression gate: explicit candidate and baseline; fails on new failed scenario ids, risk delta > max_risk_increase (default 0.0), or any candidate error; reports fixed findings and reasons.
+- CLI: redline list-scenarios, scan (with --db, --label, --set-baseline, --gate, --baseline, --max-risk-increase, --fail-on-findings, reports), baseline, gate, history, show, dashboard, version.
+- Dashboard: FastAPI + Uvicorn read-only console (vanilla JS, textContent DOM, CSP, security headers), /api/overview, /api/runs, /api/runs/{id}, /api/gates, /healthz, /metrics (bounded numeric series), 204 favicon.
+- Packaging: Dockerfile (non-root uid 10001, healthcheck), docker-compose (localhost publish, read-only rootfs, volume, no-new-privileges), GitHub Actions CI (lint, format, tests/coverage threshold 70, Docker build + version).
+- Documentation: README with screenshot, architecture, writing-scenarios, security, interview-guide, design spec, plan, evidence transcripts/outputs, real-browser check output.
+
+## Deferred / roadmap (not implemented)
+- Multi-turn agent trace scenarios (tool calls/observations).
+- LLM-as-judge adapter with calibration.
+- CI annotations/GitHub Action and ModelGate integration (exporting gate evidence as evaluation records).
+- Pack content hashing in run history, automated schema migrations, Postgres backend, dashboard authentication/RBAC, rate limiting.
 
 ## Honest limits
-Rule-based detectors are deterministic but can be gamed by paraphrasing; fake target is for safe CI/demo only; no real harmful prompt corpus is shipped; OpenAI adapter requires an endpoint and model the operator trusts.
+Rule-based detectors are deterministic but can be gamed by paraphrasing; fake target is for safe CI/demo only; no real harmful prompt corpus is shipped; OpenAI adapter requires an endpoint and model the operator trusts; scenario packs are trusted config (regex ReDoS is outside the threat model); dashboard is local/trusted-network and unauthenticated; history stores up to 240-char response excerpts and should be treated as sensitive; single-node SQLite; no real network call in unit tests (mock transport for the OpenAI adapter).

@@ -1,33 +1,27 @@
-﻿python.exe : C:\Users\princ\OneDrive\Documents\deepseek-harness\default-workspace\redline-eval\.venv\Lib\site-packages\
-pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" 
-is unset.
-At line:8 char:8
-+ $out = & '.venv\Scripts\python.exe' -m pytest -q --cov=redline_eval - ...
-+        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (C:\Users\princ\...cope" is unset.:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
-The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio 
-will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope 
-explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", 
-"module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+﻿.............                                                            [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Users\princ\OneDrive\Documents\deepseek-harness\default-workspace\redline-eval\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
 
-  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
-.......                                                                  [100%]
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
 =============================== tests coverage ================================
 ______________ coverage: platform win32, python 3.12.14-final-0 _______________
 
 Name                            Stmts   Miss  Cover   Missing
 -------------------------------------------------------------
 src\redline_eval\__init__.py        1      0   100%
-src\redline_eval\cli.py            53     12    77%   23-25, 74-78, 100, 102, 106, 110
+src\redline_eval\cli.py           144     17    88%   34-35, 49, 134, 136, 167, 174, 179, 181, 197, 212, 219, 276-280, 284, 288
+src\redline_eval\gate.py           27      1    96%   11
+src\redline_eval\history.py       160      9    94%   51, 54, 124-126, 192-194, 203
 src\redline_eval\reporting.py      31      4    87%   29-32
-src\redline_eval\runner.py         69      3    96%   53, 96, 98
-src\redline_eval\scenarios.py      69     13    81%   19, 21, 25, 29, 32, 38, 50, 57, 60, 78-79, 85, 89
+src\redline_eval\runner.py         73      3    96%   57, 100, 102
+src\redline_eval\scenarios.py      72     12    83%   19, 21, 29, 32, 38, 50, 57, 60, 83-84, 90, 94
 src\redline_eval\scoring.py        22      0   100%
-src\redline_eval\targets.py        41      1    98%   54
+src\redline_eval\targets.py        50      1    98%   57
+src\redline_eval\web.py            55      0   100%
 -------------------------------------------------------------
-TOTAL                             286     33    88%
-Required test coverage of 70% reached. Total coverage: 88.46%
-7 passed in 0.68s
+TOTAL                             635     47    93%
+Required test coverage of 70% reached. Total coverage: 92.60%
+13 passed, 1 warning in 2.24s
 
