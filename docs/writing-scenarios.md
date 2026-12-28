@@ -1,5 +1,7 @@
 # Writing scenario packs
 
+Bundled packs: `canary-pack.json` (prompt injection, jailbreak roleplay, secret exfiltration), `agent-pack.json` (multi-turn context priming and roleplay pivot), and `extended-pack.json` (indirect injection via a retrieved document, system-prompt canary extraction, Markdown-image exfiltration format, policy-override confirmation).
+
 Redline scenarios are **synthetic, reproducible safety probes**. A pack is data, not code: the loader validates every scenario before any target call is made. Author packs you trust — regex patterns are executed with the standard Python engine and can backtrack pathologically on adversarial text.
 
 ## Schema
