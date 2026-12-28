@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from redline_eval import __version__
 from redline_eval.history import HistoryStore
 
 DEFAULT_ALLOWED_HOSTS = ("127.0.0.1", "localhost", "testserver", "::1")
@@ -189,7 +190,9 @@ def create_app(
 ) -> FastAPI:
     store = HistoryStore(db_path)
     hosts = tuple(allowed_hosts) if allowed_hosts else DEFAULT_ALLOWED_HOSTS
-    app = FastAPI(title="Redline", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="Redline", version=__version__, docs_url=None, redoc_url=None, openapi_url=None
+    )
     # Reject unexpected Host headers (DNS-rebinding hardening for the local console).
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(hosts))
 

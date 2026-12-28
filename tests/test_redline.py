@@ -231,4 +231,4 @@ def test_cli_list_and_scan_outputs(tmp_path):
     assert json.loads(s.read_text(encoding="utf-8"))["version"] == "2.1.0"
     bad = runner.invoke(app, ["scan", "--scenarios", str(PACK), "--target", "other"])
     assert bad.exit_code == 2
-    assert runner.invoke(app, ["version"]).output.strip() == "redline 0.1.0"
+    assert runner.invoke(app, ["version"]).output.strip() == "redline 0.2.0"

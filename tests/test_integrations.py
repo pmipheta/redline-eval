@@ -55,7 +55,7 @@ def test_modelgate_payload_shape_metrics_and_report():
     args = payload["arguments"]
     assert args["model"] == "fraud-detector" and args["version"] == 2
     assert args["dataset_ref"] == "security/dev@1"
-    assert args["evaluator"] == "redline 0.1.0"
+    assert args["evaluator"] == "redline 0.2.0"
     metrics = args["metrics"]
     assert metrics["redline_risk_score"] == 28.57
     assert metrics["redline_scenarios_total"] == 3

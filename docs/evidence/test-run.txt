@@ -22,9 +22,9 @@ src\redline_eval\runner.py           110      5    95%   58, 101-102, 114, 191
 src\redline_eval\scenarios.py         93     15    84%   23, 27, 31, 34, 40, 43-44, 52, 79, 84, 87, 108-109, 115, 119
 src\redline_eval\scoring.py           22      0   100%
 src\redline_eval\targets.py           55      1    98%   66
-src\redline_eval\web.py               59      0   100%
+src\redline_eval\web.py               60      0   100%
 ----------------------------------------------------------------
-TOTAL                               1148     75    93%
+TOTAL                               1149     75    93%
 Required test coverage of 90% reached. Total coverage: 93.47%
-55 passed, 1 warning in 10.34s
+55 passed, 1 warning in 10.37s
 

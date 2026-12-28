@@ -114,7 +114,7 @@ def sarif_report(summary: RunSummary) -> dict[str, Any]:
                 "tool": {
                     "driver": {
                         "name": "Redline",
-                        "version": "0.1.0",
+                        "version": __version__,
                         "informationUri": "https://github.com/pmipheta/redline-eval",
                         "rules": rules,
                     }
