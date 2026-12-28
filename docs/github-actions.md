@@ -157,4 +157,4 @@ Output format: one line per non-pass result, `::<level> title=Redline <verdict>:
 
 ## Pipeline boundary
 
-The Action YAML and workflow files are validated for YAML syntax locally. The CLI commands they invoke (`scan`, `export-modelgate`, `annotations`, `--gate` semantics, exit codes) are covered by the automated test suite and the Docker/CLI evidence. A hosted GitHub Actions run of the composite Action itself is not part of this repository's CI.
+The Action YAML and workflow files are syntax-validated with PyYAML. `tests/test_action_yaml.py` additionally checks every input reference, composite/shell structure, the bundled-pack fallback, and executes the extracted bash `Run Redline scan` and `Annotate findings` step scripts locally with Git Bash against the installed CLI: fresh-cache bootstrap, gate + promote pass, missing custom pack (exit 2 with error annotation), missing explicit baseline (exit 2), and clean annotations (exit 0). Those bash tests skip only where bash or the console script is unavailable. A hosted GitHub Actions run of the composite Action itself is still not part of this repository's CI.

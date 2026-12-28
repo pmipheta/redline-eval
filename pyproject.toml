@@ -19,7 +19,13 @@ dependencies = [
 redline = "redline_eval.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "pytest-cov>=5.0", "ruff>=0.6"]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "pyyaml>=6.0,<7.0",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/redline_eval"]
