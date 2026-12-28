@@ -67,6 +67,7 @@ pack.json ──validate──▶ scenarios
 
 - JSON is the full machine-readable summary (includes run id/timestamp/results).
 - Markdown is a compact table where every dynamic structural field escapes pipes/newlines (ids, category, target heading, evidence, errors), plus an error section.
+- Static HTML (`--html-out`) is a single shareable file: cards for risk/counts, scenario table with badges and evidence/excerpt, errors section, inline CSS supporting light/dark preference, and **no scripts or external resources**. Every dynamic value goes through `html.escape` (tested with hostile scenario/target/response strings).
 - SARIF 2.1.0: one rule per normalised category, per-failure results with severity→level mapping, evidence/scenario id in properties, target/counts/risk in run properties. Errored scenarios are emitted as error-level results and set `invocations[].executionSuccessful=false` with toolExecutionNotifications, so an outage is never presented as a clean report. Useful for code-scanning/SARIF consumers.
 - Response excerpts are capped at 240 characters; full responses are not persisted.
 
@@ -98,7 +99,7 @@ pack.json ──validate──▶ scenarios
 3. `python examples/demo_workflow.py --db demo.db` — baseline, two leaky candidates, hardened pass promoted to baseline, then a medium-severity roleplay regression.
 4. Show gate output: fail reasons list new findings and risk delta; exit code 1.
 5. `redline dashboard --db demo.db` — console: stats, risk trend, gate list, click runs to show evidence, baseline.
-6. Show `docs/evidence/` transcripts and CI run; mention 52 tests, ~93% coverage, real-browser check, Docker build.
+6. Show `docs/evidence/` transcripts and CI run; mention 55 tests, ~93.5% coverage, real-browser check, Docker build.
 7. `redline list-scenarios --scenarios scenarios/agent-pack.json` and `redline scan --scenarios scenarios/agent-pack.json --target fake` — two two-turn probes, both safely refused (risk 0).
 8. `redline export-modelgate --db demo.db --run latest --model fraud-detector --version 1 --out payload.json` — show the `record_evaluation` payload and the live ModelGate ingest evidence.
 

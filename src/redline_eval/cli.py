@@ -14,7 +14,7 @@ from redline_eval.gate import compare_runs
 from redline_eval.history import HistoryStore
 from redline_eval.integrations import build_modelgate_payload
 from redline_eval.judge import Judge, calibrate_judge, load_calibration_cases
-from redline_eval.reporting import json_report, markdown_report, sarif_report
+from redline_eval.reporting import html_report, json_report, markdown_report, sarif_report
 from redline_eval.runner import RunSummary, run_scenarios
 from redline_eval.scenarios import ScenarioError, load_scenarios
 from redline_eval.targets import FakeTarget, OpenAICompatibleTarget
@@ -135,6 +135,9 @@ def scan_command(
     json_out: Path | None = typer.Option(None, "--json-out"),
     markdown_out: Path | None = typer.Option(None, "--markdown-out"),
     sarif_out: Path | None = typer.Option(None, "--sarif-out"),
+    html_out: Path | None = typer.Option(
+        None, "--html-out", help="Static single-file HTML report."
+    ),
     fail_on_findings: bool = typer.Option(
         False, "--fail-on-findings", help="Exit 1 when any scenario fails."
     ),
@@ -201,6 +204,7 @@ def scan_command(
         (json_out, json_report(summary)),
         (markdown_out, markdown_report(summary)),
         (sarif_out, json.dumps(sarif_report(summary), indent=2)),
+        (html_out, html_report(summary)),
     ):
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)

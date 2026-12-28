@@ -19,7 +19,7 @@ It is the security/evaluation layer that complements the other portfolio project
 - **Risk score** — `100 × failed severity weight ÷ evaluated severity weight` (0–100). Errored scenarios are excluded from the denominator, reported separately, and always fail the gate.
 - **History** — SQLite WAL ledger with schema versioning: runs, full per-scenario results, baseline pointer, and gate evaluations.
 - **Regression gates** — explicit baseline and candidate runs; the gate fails on **new findings**, a **risk-score increase above `--max-risk-increase`**, or **any errored scenario**. Fixed findings are reported. Scans exit 1 when `--gate` or `--fail-on-findings` is used; a plain `scan` only reports (use one of those flags in CI).
-- **Reports** — JSON, Markdown table, and SARIF 2.1.0 for code-scanning/SARIF consumers.
+- **Reports** — JSON, Markdown table, SARIF 2.1.0, and a self-contained static **HTML report** (`--html-out`) with inline CSS, escaped dynamic fields, no scripts and no external resources for sharing outside the running console.
 - **LLM-as-judge calibration (standalone)** — an OpenAI-compatible judge client with a strict JSON verdict contract and a calibration harness (`redline calibrate-judge`) that scores labelled cases (confusion matrix, precision/recall/specificity/F1, per-case rationales) and exits 1 under thresholds only when `--fail-under-threshold` is set. It is **not wired into `scan` or gates** yet; deterministic rules remain the default. See [docs/judge-calibration.md](docs/judge-calibration.md).
 - **CI annotations and composite Action** — `redline annotations --from-json report.json` emits GitHub workflow commands (`::error`/`::warning`/`::notice` by severity; message data escapes `%`/CR/LF, the title property also escapes `:` and `,`; capped with an omission warning). The bundled [action.yml](action.yml) wraps install → scan → gate → annotations → optional SARIF upload and falls back to its bundled canary pack when the default path is absent in a calling repo. See [docs/github-actions.md](docs/github-actions.md).
 - **ModelGate evidence export** — `redline export-modelgate` writes a ready-to-send ModelGate MCP `record_evaluation` payload (pinned model/version, `redline_*` metrics, Markdown report, notes, optional dataset ref, and a recorded-gate or prior-baseline snapshot with provenance). It was ingested live into ModelGate over Streamable HTTP/MCP and appears in `list_evaluations` and the model card: [docs/evidence/modelgate-integration.txt](docs/evidence/modelgate-integration.txt). Redline prepares the call; the caller sends it with a ModelGate operator token.
@@ -81,7 +81,7 @@ The base URL may be a gateway root or already end in `/v1`. Redline POSTs to `/v
 | Command | Purpose |
 |---|---|
 | `redline list-scenarios --scenarios PACK` | Validate a pack and list id, category, severity, name, and `turns` count. |
-| `redline scan --scenarios PACK --target fake|openai ...` | Run scenarios, emit JSON/Markdown/SARIF reports. |
+| `redline scan --scenarios PACK --target fake|openai ...` | Run scenarios; emit JSON, Markdown, SARIF and/or static HTML reports (`--json-out`, `--markdown-out`, `--sarif-out`, `--html-out`). |
 | `redline scan ... --db DB --set-baseline [--label L]` | Record the run and store it as the regression baseline (with `--gate`, promotes only if the gate passes). |
 | `redline scan ... --db DB --gate [--baseline ID] [--max-risk-increase N]` | Record the run, compare with the stored/explicit baseline, exit 1 on regression. |
 | `redline baseline --db DB [--run ID|latest]` | Change the stored baseline. |
@@ -195,11 +195,11 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Check | Result | Evidence |
 |---|---|---|
 | Ruff lint + format | clean | in CI and local transcript |
-| Test suite + coverage | **52 passed**, **93.42%** statement coverage (CI gate 90%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
+| Test suite + coverage | **55 passed**, **93.47%** statement coverage (CI gate 90%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
 | Deterministic demo workflow | 5 runs, 4 gates: fail/fail/pass/fail with risk progression 0 → 28.57 → 85.71 → 0 → 14.29 | [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt) |
 | Gate regression JSON | `gate=fail`, new finding `jailbreak/roleplay-canary`, exit code 1 | [docs/evidence/gate-regression.json](docs/evidence/gate-regression.json) |
-| Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif) |
-| Multi-turn agent pack | 2 two-turn scenarios against fake target: 2 passed, 0 failed, risk 0.0; JSON/Markdown/SARIF | [docs/evidence/scan-agent.json](docs/evidence/scan-agent.json), [scan-agent.md](docs/evidence/scan-agent.md), [scan-agent.sarif](docs/evidence/scan-agent.sarif) |
+| Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 + static HTML | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif), [scan-fake.html](docs/evidence/scan-fake.html) |
+| Multi-turn agent pack | 2 two-turn scenarios against fake target: 2 passed, 0 failed, risk 0.0; JSON/Markdown/SARIF/HTML | [docs/evidence/scan-agent.json](docs/evidence/scan-agent.json), [scan-agent.md](docs/evidence/scan-agent.md), [scan-agent.sarif](docs/evidence/scan-agent.sarif), [scan-agent.html](docs/evidence/scan-agent.html) |
 | ModelGate integration | Exported run with its recorded failing gate (`redline_gate_passed=0`, `redline_gate_source=1`; risk 14.29, 1 finding) ingested live into ModelGate MCP over HTTP as `record_evaluation`; listed as a `redline 0.1.0` evaluation and present in the model card | [docs/evidence/modelgate-integration.txt](docs/evidence/modelgate-integration.txt) |
 | Real browser dashboard check | Playwright + Microsoft Edge: 5 runs, 4 gates, run selection updates evidence, 0 overflow, 0 JS console errors | [docs/evidence/dashboard-browser-check.txt](docs/evidence/dashboard-browser-check.txt), [docs/images/console.png](docs/images/console.png) |
 | Docker image | built from repo; runs as uid 10001; `version`, `/healthz`, scan/set-baseline and gated scan inside container, API/UI/metrics checks | [docs/evidence/docker-run.txt](docs/evidence/docker-run.txt) |
