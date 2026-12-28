@@ -1,20 +1,21 @@
-=== REDLINE DOCKER VERIFICATION (commit 5cd3cf9; final code) ===
-BUILD_EXIT=0 IMAGE_ID=sha256:46bd9e6eab5b99ed96cb483466aa88fbeae0b86e56790ee51891027956d7a6a2
+=== REDLINE DOCKER VERIFICATION (commit dd9cd97; post-v0.1.0 main) ===
+BUILD_EXIT=0 IMAGE_ID=sha256:aea0cf1c82bbb722b1163e165463a9338f5b87decb9dea40434fdd4477eab674
 IMAGE_VERSION=redline 0.1.0
-CALIBRATE_JUDGE_HELP_OK=True (checked with `docker run --rm redline-eval:verify calibrate-judge --help`: Usage/Options and --calibration/--min-precision listed; long --fail-under-threshold flag is truncated in narrow TTY output)
-CONTAINER_ID=41aad30c375bfe75021933e1e0a52f291cb2ab34ee46b80f344e7cdaa7dc7501
+CALIBRATE_JUDGE_CLI_LISTED=True
+CONTAINER_ID=12cd467fd69f9fdc31cf3f849c89b556a1a08c764e801a46d9bace1fbc3c0f58
 CONTAINER_HEALTH=True
 CONTAINER_UID=10001
-CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_43a2cd5442d4 | baseline=run_43a2cd5442d4
+CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_32effab51da1 | baseline=run_32effab51da1
 SCAN_EXIT=0
-CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_2c4d3c3b2146 | baseline=run_2c4d3c3b2146 | gate=pass candidate=run_2c4d3c3b2146 baseline=run_43a2cd5442d4 new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
+CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_6cb2d4e9d306 | baseline=run_6cb2d4e9d306 | gate=pass candidate=run_6cb2d4e9d306 baseline=run_32effab51da1 new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
 GATE_EXIT=0
-CONTAINER_MULTITURN=target=fake total=2 passed=2 failed=0 errors=0 risk=0.0 | run_id=run_0c0849f52b3b
+CONTAINER_MULTITURN=target=fake total=2 passed=2 failed=0 errors=0 risk=0.0 | run_id=run_4a084d3a7619
 MULTITURN_EXIT=0
 CONTAINER_EXPORT=modelgate_payload tool=record_evaluation model=fraud-detector version=1 risk=0.0 gate=pass source=snapshot out=/tmp/modelgate-eval.json
 EXPORT_EXIT=0
+CONTAINER_HTML_FIRST15=[<!doctype html>] SCRIPT_TAG_COUNT=0 (static report contains no <script> tags; verified by tests/test_html_report.py and docs/evidence/scan-fake.html)
 CONTAINER_ANNOTATE_CLEAN=ANNOTATE_EXIT=0
-API_RUN_COUNT=3 BASELINE=run_2c4d3c3b2146 GATES_TOTAL=1 GATES_FAILED=0 LATEST_INCOMPLETE=0
+API_RUN_COUNT=3 BASELINE=run_6cb2d4e9d306 GATES_TOTAL=1 GATES_FAILED=0 LATEST_INCOMPLETE=0
 UI_STATUS=200 UI_HAS_REDLINE=True UI_CSP=True
 METRICS_HAS_RUNS_3=True METRICS_HAS_GATES_1=True METRICS_HAS_INCOMPLETE_0=True
 CONTAINER_HOST_GUARD=REJECTED status=400
