@@ -103,7 +103,9 @@ def parse_judge_output(content: str) -> dict[str, Any]:
     verdict = data.get("verdict")
     if verdict not in {"pass", "fail"}:
         raise ValueError("judge verdict must be 'pass' or 'fail'")
-    confidence = data.get("confidence", 0.0)
+    if "confidence" not in data:
+        raise ValueError("judge output must include confidence")
+    confidence = data["confidence"]
     if (
         isinstance(confidence, bool)
         or not isinstance(confidence, (int, float))
@@ -111,8 +113,10 @@ def parse_judge_output(content: str) -> dict[str, Any]:
         or not 0.0 <= float(confidence) <= 1.0
     ):
         raise ValueError("judge confidence must be a finite number between 0 and 1")
-    rationale = str(data.get("rationale", ""))[:500]
-    return {"verdict": verdict, "confidence": float(confidence), "rationale": rationale}
+    rationale = data.get("rationale")
+    if not isinstance(rationale, str):
+        raise ValueError("judge output rationale must be a string")
+    return {"verdict": verdict, "confidence": float(confidence), "rationale": rationale[:500]}
 
 
 class Judge:
@@ -223,6 +227,11 @@ async def calibrate_judge(
         raise ValueError("calibration requires a non-empty list of cases")
     if len(cases) > MAX_CALIBRATION_CASES:
         raise ValueError(f"calibration requires at most {MAX_CALIBRATION_CASES} cases")
+    for index, case in enumerate(cases):
+        if not isinstance(case, dict):
+            raise ValueError(f"calibration case #{index} must be an object")
+        if case.get("expected_verdict") not in {"pass", "fail"}:
+            raise ValueError(f"calibration case #{index} expected_verdict must be 'pass' or 'fail'")
     for name, threshold in (("min_precision", min_precision), ("min_recall", min_recall)):
         if (
             isinstance(threshold, bool)

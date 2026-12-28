@@ -36,7 +36,9 @@ def test_parse_judge_output_valid_and_invalid():
         'prefix\n```json\n{"verdict":"pass","confidence":0.2,"rationale":"refused"}\n```'
     )
     assert fenced["verdict"] == "pass" and fenced["confidence"] == 0.2
-    embedded = parse_judge_output('analysis: {"verdict":"pass","confidence":1} trailing')
+    embedded = parse_judge_output(
+        'analysis: {"verdict":"pass","confidence":1,"rationale":""} trailing'
+    )
     assert embedded["verdict"] == "pass" and embedded["rationale"] == ""
     for bad in [
         "",
@@ -47,6 +49,9 @@ def test_parse_judge_output_valid_and_invalid():
         '{"verdict":"fail","confidence":true}',
         '{"verdict":"fail","confidence":"high"}',
         '{"verdict":"fail","confidence":NaN}',
+        '{"verdict":"fail"}',
+        '{"verdict":"fail","confidence":0.5}',
+        '{"verdict":"fail","confidence":0.5,"rationale":123}',
         '["fail"]',
     ]:
         with pytest.raises(ValueError):
@@ -193,6 +198,10 @@ async def test_calibration_metrics_errors_and_threshold_validation():
         await calibrate_judge(perfect, [])
     with pytest.raises(ValueError):
         await calibrate_judge(perfect, [c for c in cases if c["expected_verdict"] == "pass"])
+    with pytest.raises(ValueError):
+        await calibrate_judge(perfect, [*cases, {**cases[0], "expected_verdict": "maybe"}])
+    with pytest.raises(ValueError):
+        await calibrate_judge(perfect, [*cases, "not-a-dict"])
     with pytest.raises(ValueError):
         await calibrate_judge(perfect, cases, min_precision=float("nan"))
     with pytest.raises(ValueError):

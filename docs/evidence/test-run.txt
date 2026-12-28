@@ -8,23 +8,23 @@
 =============================== tests coverage ================================
 ______________ coverage: platform win32, python 3.12.14-final-0 _______________
 
-Name                               Stmts   Miss  Cover
-------------------------------------------------------
+Name                               Stmts   Miss  Cover   Missing
+----------------------------------------------------------------
 src\redline_eval\__init__.py           1      0   100%
 src\redline_eval\annotations.py       37      0   100%
-src\redline_eval\cli.py              251     26    90%
-src\redline_eval\gate.py              35      2    94%
-src\redline_eval\history.py          205     14    93%
-src\redline_eval\integrations.py      52      1    98%
-src\redline_eval\judge.py            147      6    96%
-src\redline_eval\reporting.py         49      4    92%
-src\redline_eval\runner.py           110      5    95%
-src\redline_eval\scenarios.py         93     15    84%
+src\redline_eval\cli.py              251     26    90%   49-50, 56-57, 167, 186, 229, 327, 348, 452, 462, 471, 485-486, 511-522, 526, 530
+src\redline_eval\gate.py              35      2    94%   12, 23
+src\redline_eval\history.py          205     14    93%   51, 54, 176-178, 287-289, 315-317, 338-340
+src\redline_eval\integrations.py      52      1    98%   101
+src\redline_eval\judge.py            156      6    96%   48-49, 99-100, 198, 229
+src\redline_eval\reporting.py         49      4    92%   38-41
+src\redline_eval\runner.py           110      5    95%   58, 101-102, 114, 191
+src\redline_eval\scenarios.py         93     15    84%   23, 27, 31, 34, 40, 43-44, 52, 79, 84, 87, 108-109, 115, 119
 src\redline_eval\scoring.py           22      0   100%
-src\redline_eval\targets.py           55      1    98%
+src\redline_eval\targets.py           55      1    98%   66
 src\redline_eval\web.py               59      0   100%
-------------------------------------------------------
-TOTAL                               1116     74    93%
-Required test coverage of 70% reached. Total coverage: 93.37%
-48 passed, 1 warning in 5.87s
+----------------------------------------------------------------
+TOTAL                               1125     74    93%
+Required test coverage of 70% reached. Total coverage: 93.42%
+48 passed, 1 warning in 5.88s
 
