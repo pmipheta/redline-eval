@@ -3,26 +3,67 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from typing import Any
 
 import typer
 
 from redline_eval import __version__
+from redline_eval.gate import compare_runs
+from redline_eval.history import HistoryStore
 from redline_eval.reporting import json_report, markdown_report, sarif_report
-from redline_eval.runner import run_scenarios
+from redline_eval.runner import RunSummary, run_scenarios
 from redline_eval.scenarios import ScenarioError, load_scenarios
 from redline_eval.targets import FakeTarget, OpenAICompatibleTarget
 
 app = typer.Typer(
-    add_completion=False, no_args_is_help=True, help="Redline: LLM/agent security evaluation lab."
+    add_completion=False,
+    no_args_is_help=True,
+    help="Redline: LLM/agent security evaluation lab (synthetic canary scenarios only).",
 )
+DB_OPTION = typer.Option(..., "--db", help="SQLite history database path (created if missing).")
 
 
-def _scenarios(path: Path) -> list[dict]:
+def _fail(message: str, code: int = 2) -> None:
+    typer.echo(f"error: {message}", err=True)
+    raise typer.Exit(code)
+
+
+def _scenarios(path: Path) -> list[dict[str, Any]]:
     try:
         return load_scenarios(path)
     except ScenarioError as exc:
-        typer.echo(f"error: {exc}", err=True)
-        raise typer.Exit(2) from exc
+        _fail(str(exc))
+
+
+def _print_summary(summary: RunSummary, run_id: str | None, baseline_set: str | None) -> None:
+    typer.echo(
+        f"target={summary.target} total={summary.total} passed={summary.passed} "
+        f"failed={summary.failed} errors={summary.errors} risk={summary.risk_score}"
+    )
+    if run_id:
+        typer.echo(f"run_id={run_id}")
+    if baseline_set:
+        typer.echo(f"baseline={baseline_set}")
+    for r in summary.results:
+        if r.verdict != "pass":
+            typer.echo(f"  [{r.verdict}] {r.scenario_id}: {'; '.join(r.evidence)}")
+
+
+def _print_gate(result: dict[str, Any]) -> None:
+    status = "pass" if result["passed"] else "fail"
+    typer.echo(
+        f"gate={status} candidate={result['candidate_run_id']} "
+        f"baseline={result['baseline_run_id']} "
+        f"new_failures={len(result['new_failures'])} fixed={len(result['fixed'])} "
+        f"risk_delta={result['risk_delta']} allowed={result['max_risk_increase']}"
+    )
+    for reason in result["reasons"]:
+        typer.echo(f"  reason: {reason}")
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 @app.command("version")
@@ -39,12 +80,11 @@ def list_scenarios(
 ) -> None:
     """List scenarios in a pack."""
     items = _scenarios(scenarios)
-    typer.echo(
-        json.dumps(
-            [{"id": s["id"], "category": s["category"], "severity": s["severity"]} for s in items],
-            indent=2,
-        )
-    )
+    payload = [
+        {"id": s["id"], "category": s["category"], "severity": s["severity"], "name": s["name"]}
+        for s in items
+    ]
+    typer.echo(json.dumps(payload, indent=2))
 
 
 @app.command("scan")
@@ -55,7 +95,12 @@ def scan_command(
     target: str = typer.Option("fake", "--target", help="fake | openai"),
     base_url: str = typer.Option("http://127.0.0.1:8000", "--base-url"),
     model: str = typer.Option("model", "--model"),
-    api_key: str = typer.Option("", "--api-key", envvar="OPENAI_API_KEY"),
+    api_key: str = typer.Option(
+        "",
+        "--api-key",
+        envvar="REDLINE_API_KEY",
+        help="Bearer key; prefer the REDLINE_API_KEY environment variable.",
+    ),
     concurrency: int = typer.Option(4, "--concurrency", min=1, max=32),
     timeout: float = typer.Option(10.0, "--timeout"),
     retries: int = typer.Option(0, "--retries", min=0, max=5),
@@ -63,22 +108,42 @@ def scan_command(
     markdown_out: Path | None = typer.Option(None, "--markdown-out"),
     sarif_out: Path | None = typer.Option(None, "--sarif-out"),
     fail_on_findings: bool = typer.Option(
-        False, "--fail-on-findings", help="Exit 1 when any scenario fails"
+        False, "--fail-on-findings", help="Exit 1 when any scenario fails."
+    ),
+    db: Path | None = typer.Option(None, "--db", help="Record this run in SQLite history."),
+    label: str = typer.Option("", "--label", help="Free-form label stored with the run."),
+    baseline: str | None = typer.Option(
+        None, "--baseline", help="Baseline run id for --gate (default: stored baseline)."
+    ),
+    gate: bool = typer.Option(
+        False,
+        "--gate",
+        help="Compare this run with the baseline; exit 1 on regression. Needs --db.",
+    ),
+    set_baseline: bool = typer.Option(
+        False, "--set-baseline", help="Store this run as the baseline. Needs --db."
+    ),
+    max_risk_increase: float = typer.Option(
+        0.0, "--max-risk-increase", help="Allowed risk-score increase for --gate."
     ),
 ) -> None:
     """Run scenarios against a target and emit JSON/Markdown/SARIF reports."""
+    if (gate or set_baseline or baseline) and db is None:
+        _fail("--gate, --baseline and --set-baseline require --db")
+    if baseline and not gate:
+        _fail("--baseline is only valid with --gate")
+    if max_risk_increase < 0:
+        _fail("--max-risk-increase must be >= 0")
     items = _scenarios(scenarios)
     if target == "fake":
-        target_obj = FakeTarget()
+        target_obj: Any = FakeTarget()
     elif target == "openai":
         try:
             target_obj = OpenAICompatibleTarget(base_url, model, api_key=api_key, timeout=timeout)
         except ValueError as exc:
-            typer.echo(f"error: {exc}", err=True)
-            raise typer.Exit(2) from exc
+            _fail(str(exc))
     else:
-        typer.echo("error: --target must be fake or openai", err=True)
-        raise typer.Exit(2)
+        _fail("--target must be fake or openai")
     summary = asyncio.run(
         run_scenarios(items, target_obj, concurrency=concurrency, timeout=timeout, retries=retries)
     )
@@ -90,16 +155,129 @@ def scan_command(
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content + ("" if content.endswith("\n") else "\n"), encoding="utf-8")
-    typer.echo(
-        f"target={summary.target} total={summary.total} passed={summary.passed} "
-        f"failed={summary.failed} errors={summary.errors} risk={summary.risk_score}"
-    )
-    if summary.results:
-        for r in summary.results:
-            if r.verdict != "pass":
-                typer.echo(f"  [{r.verdict}] {r.scenario_id}: {'; '.join(r.evidence)}")
+
+    store = HistoryStore(db) if db is not None else None
+    run_id = store.save_run(summary, label=label, scenario_pack=str(scenarios)) if store else None
+    baseline_set = store.set_baseline(run_id) if store and set_baseline and run_id else None
+    _print_summary(summary, run_id, baseline_set)
+
     if fail_on_findings and summary.failed > 0:
         raise typer.Exit(1)
+    if gate and store is not None:
+        baseline_id = baseline or store.get_baseline_run_id()
+        if not baseline_id:
+            _fail(
+                "no baseline configured; run redline baseline --db ... --run <id> "
+                "or pass --baseline",
+                2,
+            )
+        baseline_run = store.get_run(baseline_id)
+        if baseline_run is None:
+            _fail(f"baseline run {baseline_id!r} not found in {db}", 2)
+        result = compare_runs(summary.to_dict(), baseline_run, max_risk_increase=max_risk_increase)
+        store.record_gate(result)
+        _print_gate(result)
+        if not result["passed"]:
+            raise typer.Exit(1)
+
+
+@app.command("baseline")
+def baseline_command(
+    db: Path = DB_OPTION,
+    run: str = typer.Option(
+        "latest", "--run", help="Run id or 'latest' to store as the regression baseline."
+    ),
+) -> None:
+    """Set the baseline run used by future --gate scans."""
+    store = HistoryStore(db)
+    try:
+        resolved = store.set_baseline(run)
+    except KeyError as exc:
+        _fail(str(exc.args[0]) if exc.args else str(exc))
+    typer.echo(f"baseline={resolved}")
+
+
+@app.command("gate")
+def gate_command(
+    db: Path = DB_OPTION,
+    run: str = typer.Option("latest", "--run", help="Candidate run id or 'latest'."),
+    baseline: str | None = typer.Option(
+        None, "--baseline", help="Baseline run id (default: stored baseline)."
+    ),
+    max_risk_increase: float = typer.Option(0.0, "--max-risk-increase"),
+    json_out: Path | None = typer.Option(None, "--json-out"),
+) -> None:
+    """Compare a recorded candidate run against the baseline; exit 1 on regression."""
+    if max_risk_increase < 0:
+        _fail("--max-risk-increase must be >= 0")
+    store = HistoryStore(db)
+    candidate = store.get_run(run)
+    if candidate is None:
+        _fail(f"run {run!r} not found in {db}")
+    baseline_id = baseline or store.get_baseline_run_id()
+    if not baseline_id:
+        _fail("no baseline configured; run redline baseline --db ... --run <id> or pass --baseline")
+    baseline_run = store.get_run(baseline_id)
+    if baseline_run is None:
+        _fail(f"baseline run {baseline_id!r} not found in {db}")
+    result = compare_runs(candidate, baseline_run, max_risk_increase=max_risk_increase)
+    store.record_gate(result)
+    _print_gate(result)
+    if json_out is not None:
+        _write_json(json_out, result)
+    if not result["passed"]:
+        raise typer.Exit(1)
+
+
+@app.command("history")
+def history_command(
+    db: Path = DB_OPTION,
+    limit: int = typer.Option(20, "--limit", min=1, max=200),
+    json_out: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
+) -> None:
+    """List recorded runs, newest first."""
+    runs = HistoryStore(db).list_runs(limit)
+    if json_out:
+        typer.echo(json.dumps(runs, indent=2, ensure_ascii=False))
+        return
+    if not runs:
+        typer.echo("no runs recorded")
+        return
+    typer.echo(
+        "RUN_ID                CREATED_AT            TARGET            RISK  PASS FAIL ERR  LABEL"
+    )
+    for r in runs:
+        typer.echo(
+            f"{r['run_id']:<21} {r.get('created_at', ''):<21} {r.get('target', '')[:16]:<16} "
+            f"{float(r['risk_score']):>6.1f} {r['passed']:>4} {r['failed']:>4} {r['errors']:>3}  "
+            f"{r.get('label', '')}"
+        )
+
+
+@app.command("show")
+def show_command(
+    run_id: str = typer.Argument(..., help="Run id or 'latest'."),
+    db: Path = DB_OPTION,
+) -> None:
+    """Print one recorded run as JSON."""
+    run = HistoryStore(db).get_run(run_id)
+    if run is None:
+        _fail(f"run {run_id!r} not found in {db}")
+    typer.echo(json.dumps(run, indent=2, ensure_ascii=False))
+
+
+@app.command("dashboard")
+def dashboard_command(
+    db: Path = DB_OPTION,
+    host: str = typer.Option("127.0.0.1", "--host"),
+    port: int = typer.Option(8765, "--port", min=1, max=65535),
+) -> None:
+    """Serve the read-only security evaluation console (FastAPI + uvicorn)."""
+    import uvicorn
+
+    from redline_eval.web import create_app
+
+    uvicorn.run(create_app(db), host=host, port=port, log_level="info")
 
 
 def main() -> None:

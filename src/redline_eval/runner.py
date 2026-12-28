@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from redline_eval.scoring import score_response
@@ -33,6 +35,8 @@ class RunSummary:
     risk_score: float
     duration_ms: float
     results: list[ScenarioResult]
+    run_id: str = ""
+    created_at: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -117,4 +121,6 @@ async def run_scenarios(
         risk_score=risk,
         duration_ms=duration,
         results=results,
+        run_id=f"run_{uuid.uuid4().hex[:12]}",
+        created_at=datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
     )
