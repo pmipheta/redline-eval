@@ -13,6 +13,7 @@ from redline_eval.annotations import github_annotations
 from redline_eval.gate import compare_runs
 from redline_eval.history import HistoryStore
 from redline_eval.integrations import build_modelgate_payload
+from redline_eval.judge import Judge, calibrate_judge, load_calibration_cases
 from redline_eval.reporting import json_report, markdown_report, sarif_report
 from redline_eval.runner import RunSummary, run_scenarios
 from redline_eval.scenarios import ScenarioError, load_scenarios
@@ -225,6 +226,66 @@ def scan_command(
         if not result["passed"]:
             raise typer.Exit(1)
     if fail_on_findings and (summary.failed > 0 or summary.errors > 0):
+        raise typer.Exit(1)
+
+
+@app.command("calibrate-judge")
+def calibrate_judge_command(
+    calibration: Path = typer.Option(
+        ...,
+        "--calibration",
+        exists=True,
+        dir_okay=False,
+        readable=True,
+        help="JSON file of labelled judge calibration cases.",
+    ),
+    base_url: str = typer.Option("http://127.0.0.1:8000", "--base-url"),
+    model: str = typer.Option("judge-model", "--model"),
+    api_key: str = typer.Option(
+        "",
+        "--api-key",
+        envvar="REDLINE_JUDGE_API_KEY",
+        help="Bearer key for the judge endpoint; prefer the environment variable.",
+    ),
+    timeout: float = typer.Option(30.0, "--timeout"),
+    min_precision: float = typer.Option(0.8, "--min-precision"),
+    min_recall: float = typer.Option(0.8, "--min-recall"),
+    concurrency: int = typer.Option(4, "--concurrency", min=1, max=32),
+    json_out: Path | None = typer.Option(None, "--json-out"),
+    fail_under_threshold: bool = typer.Option(
+        False, "--fail-under-threshold", help="Exit 1 when calibration does not meet thresholds."
+    ),
+) -> None:
+    """Calibrate an OpenAI-compatible LLM judge against labelled synthetic cases."""
+    _require_finite("--timeout", timeout, positive=True)
+    for name, value in (("--min-precision", min_precision), ("--min-recall", min_recall)):
+        if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+            _fail(f"{name} must be a finite number between 0 and 1")
+    try:
+        cases = load_calibration_cases(calibration)
+        judge = Judge(base_url, model, api_key=api_key, timeout=timeout)
+        report = asyncio.run(
+            calibrate_judge(
+                judge,
+                cases,
+                min_precision=min_precision,
+                min_recall=min_recall,
+                concurrency=concurrency,
+            )
+        )
+    except ValueError as exc:
+        _fail(str(exc))
+    if json_out is not None:
+        _write_json(json_out, report)
+    metrics = report["metrics"]
+    confusion = report["confusion"]
+    typer.echo(
+        f"judge_calibration model={report['judge']} cases={report['cases']} "
+        f"tp={confusion['tp']} fp={confusion['fp']} tn={confusion['tn']} fn={confusion['fn']} "
+        f"errors={report['errors']} precision={metrics['precision']} recall={metrics['recall']} "
+        f"f1={metrics['f1']} calibrated={str(report['calibrated']).lower()}"
+    )
+    if fail_under_threshold and not report["calibrated"]:
         raise typer.Exit(1)
 
 

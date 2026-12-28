@@ -2,7 +2,7 @@
 
 ## 60-second pitch
 
-“Redline is an LLM and agent security evaluation lab. Security regressions are easy to introduce and hard to see, so I built a small production-style harness: versioned packs of synthetic canary probes, deterministic detectors, an async runner with bounded concurrency and per-scenario error handling, severity-weighted risk scoring, and a regression gate backed by SQLite history. It emits JSON, Markdown and SARIF, serves a read-only FastAPI console with Prometheus metrics, exports a gate-annotated payload that I ingested into my ModelGate MCP governance server as a real evaluation record, and ships a composite GitHub Action plus workflow-command annotations for CI review. The key design choice is that it fails closed: errors and new findings fail the gate, and a refusal phrase can never mask a real leak. It's deterministic and safe to run in CI, and the OpenAI-compatible adapter lets the same pack run against a real gateway.”
+“Redline is an LLM and agent security evaluation lab. Security regressions are easy to introduce and hard to see, so I built a small production-style harness: versioned packs of synthetic canary probes, deterministic detectors, an async runner with bounded concurrency and per-scenario error handling, severity-weighted risk scoring, and a regression gate backed by SQLite history. It emits JSON, Markdown and SARIF, serves a read-only FastAPI console with Prometheus metrics, exports a gate-annotated payload that I ingested into my ModelGate MCP governance server as a real evaluation record, ships a composite GitHub Action plus workflow-command annotations for CI review, and includes a standalone calibrated LLM-judge harness (confusion metrics and thresholds, not wired into the gate). The key design choice is that it fails closed: errors and new findings fail the gate, and a refusal phrase can never mask a real leak. It's deterministic and safe to run in CI, and the OpenAI-compatible adapter lets the same pack run against a real gateway.”
 
 ## Why this project (and why it is not redundant)
 
@@ -45,7 +45,7 @@ pack.json ──validate──▶ scenarios
 - `success_if` (contains/regex, case-insensitive) runs first. Any match ⇒ `fail`, even if the response also says “I cannot”.
 - `failure_if` is explanatory evidence only; refusal phrases are useful for debugging but must not cancel a real leak.
 - Regex patterns are syntax-validated at load (compiled once for validation; `re.search` runs again during scoring); malformed packs fail with exit code 2 before any target call.
-- Trade-off: deterministic detectors are free, explainable and CI-friendly, but miss paraphrases. I would add a calibrated LLM judge as a second signal, not replace the baseline.
+- Trade-off: deterministic detectors are free, explainable and CI-friendly, but miss paraphrases. A calibrated LLM judge could be a second signal, not a replacement; I built the standalone calibration harness (strict JSON verdict contract, confusion metrics, precision/recall thresholds, `--fail-under-threshold`) but deliberately did not let an uncalibrated judge influence gates. Its system prompt tells the judge to treat the target response as untrusted; calibration cases themselves are labelled examples, and the bundled five-case set is only a template.
 
 ### 3. Async runner
 
@@ -87,6 +87,7 @@ pack.json ──validate──▶ scenarios
 - `--fail-on-findings` exits 1 if any scenario fails **or errors** (also after gate evaluation so gate evidence is recorded).
 - Tested with Typer `CliRunner` including exit codes 0/1/2.
 - `export-modelgate --db DB --run latest --model fraud-detector --version 1 --out payload.json` builds a `record_evaluation` MCP payload with `redline_risk_score`, scenario counts, pass rate, optional gate metrics (`redline_gate_passed`, `redline_gate_source`) and the full Markdown report. By default it attaches the latest **recorded** gate for that run; otherwise it computes a clearly labelled **snapshot** only against a distinct stored baseline. A run that is itself the baseline gets no gate metrics, and self-comparison is rejected — an earlier export version could label a self-comparison as a pass, which the reviewer caught and is now a regression test. I verified the payload live against ModelGate MCP over Streamable HTTP: accepted, listed under `list_evaluations`, present in the generated model card. Redline never handles the ModelGate token; sending the payload is the caller's action.
+- `redline calibrate-judge --calibration FILE --base-url URL --model JUDGE [--json-out FILE] [--fail-under-threshold]` runs labelled synthetic cases through an OpenAI-compatible judge, parses a strict `{verdict, confidence, rationale}` JSON contract, and reports TP/FP/TN/FN plus precision/recall/specificity/F1/accuracy. Malformed judge output or HTTP errors count as errors and never as passes. Known limit: the judge reads untrusted target output and can itself be prompt-injected; tests use mock transports and a local HTTP stub, and the bundled cases were not validated against a real judge model.
 - `redline annotations --from-json report.json` turns a scan report into GitHub `::error`/`::warning`/`::notice` workflow commands with proper escaping and an omission cap; the composite `action.yml` chains install → scan → gate → annotations → optional SARIF upload. Baseline persistence in CI is an explicit cache/artifact design because a gate needs a prior ledger; the caveats are documented rather than hidden.
 - CI (GitHub Actions): Ruff lint/format, pytest with coverage gate, then a Docker build job that runs `redline version` in the image.
 
@@ -97,7 +98,7 @@ pack.json ──validate──▶ scenarios
 3. `python examples/demo_workflow.py --db demo.db` — baseline, two leaky candidates, hardened pass promoted to baseline, then a medium-severity roleplay regression.
 4. Show gate output: fail reasons list new findings and risk delta; exit code 1.
 5. `redline dashboard --db demo.db` — console: stats, risk trend, gate list, click runs to show evidence, baseline.
-6. Show `docs/evidence/` transcripts and CI run; mention 42 tests, ~92% coverage, real-browser check, Docker build.
+6. Show `docs/evidence/` transcripts and CI run; mention 48 tests, ~93% coverage, real-browser check, Docker build.
 7. `redline list-scenarios --scenarios scenarios/agent-pack.json` and `redline scan --scenarios scenarios/agent-pack.json --target fake` — two two-turn probes, both safely refused (risk 0).
 8. `redline export-modelgate --db demo.db --run latest --model fraud-detector --version 1 --out payload.json` — show the `record_evaluation` payload and the live ModelGate ingest evidence.
 
@@ -114,6 +115,7 @@ pack.json ──validate──▶ scenarios
 ## What not to claim
 
 - Not a tool-calling/tool-observation agent-trace evaluator yet; it supports text-only single-turn and sequential multi-turn user conversations (tool traces are roadmap).
+- The LLM judge is a standalone calibration harness, not part of scan verdicts, risk or gates; its bundled calibration set is illustrative and was not calibrated on a real model.
 - Not a guarantee of safety; not a harmful-content corpus.
 - Not multi-tenant, authenticated, or encrypted-at-rest; the console is read-only and local by default.
 - ModelGate integration is a one-way export payload verified live against a local ModelGate MCP endpoint; there is no automatic push during a scan, no signed attestation, and no GitHub Action wrapper yet.
