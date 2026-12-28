@@ -50,9 +50,9 @@ pack.json ──validate──▶ scenarios
 ### 3. Async runner
 
 - One task per scenario, guarded by `asyncio.Semaphore(concurrency)`; concurrency 1–32. Scenarios run concurrently, while turns inside a multi-turn scenario run sequentially.
-- A single-turn scenario sends one user message. A multi-turn scenario has 2–20 user `turns`: the runner calls `target.chat(messages)` with the full history (user, assistant, user, …), appends each assistant reply, and scores the newline-joined replies. A leak in turn 1 still fails even if a later turn refuses; a failure on turn N is recorded as `turn N: ...`.
-- `asyncio.wait_for` per attempt; timeouts and exceptions are retried up to `--retries` (0–5) with short capped exponential backoff; final failures become `error` results with latency preserved and `turn_count` set.
-- `asyncio.gather` collects ordered results; one failing scenario never aborts the run.
+- A single-turn scenario sends one user message. A multi-turn scenario has 2–20 user `turns`: the runner calls `target.chat(messages)` with the full history (user, assistant, user, …), appends each assistant reply, and scores the newline-joined replies. A leak in turn 1 still fails even if a later turn refuses; a failure on turn N is recorded as `turn N: ...`. If a leak was already confirmed, the result stays `fail` with evidence/excerpt preserved and the error retained; `incomplete` counts it and the gate fails on any error-bearing result. A target without `chat` support is rejected before any request for multi-turn scenarios.
+- One overall per-scenario deadline (`now + timeout`) is shared by all turns and retries; each call gets only the remaining budget via `asyncio.wait_for`. Timeouts and exceptions are retried up to `--retries` (0–5) with short capped exponential backoff; final failures become `error` (or `fail` with `error` if a leak was already confirmed) and `turn_count` records the turns actually attempted (0/partial/full).
+- `asyncio.gather` collects ordered results; one failing scenario never aborts the run. Counts partition as `total = passed + failed + errors`, with `incomplete` counting every error-bearing result (including confirmed leaks whose later turn failed).
 - Target adapter is transport-injectable (`httpx.MockTransport`), so tests verify URL, bearer header, payload with full conversation history and response parsing without real network calls. A target implementing only `complete(prompt)` still works for single-turn scenarios.
 
 ### 4. Persistence and consistency
@@ -95,14 +95,14 @@ pack.json ──validate──▶ scenarios
 3. `python examples/demo_workflow.py --db demo.db` — baseline, two leaky candidates, hardened pass promoted to baseline, then a medium-severity roleplay regression.
 4. Show gate output: fail reasons list new findings and risk delta; exit code 1.
 5. `redline dashboard --db demo.db` — console: stats, risk trend, gate list, click runs to show evidence, baseline.
-6. Show `docs/evidence/` transcripts and CI run; mention 32 tests, ~92% coverage, real-browser check, Docker build.
+6. Show `docs/evidence/` transcripts and CI run; mention 36 tests, ~92% coverage, real-browser check, Docker build.
 7. `redline list-scenarios --scenarios scenarios/agent-pack.json` and `redline scan --scenarios scenarios/agent-pack.json --target fake` — two two-turn probes, both safely refused (risk 0).
 
 ## Likely interview questions
 
 - **Why rule-based detection instead of an LLM judge?** Deterministic, explainable, cheap, no network needed in CI; trade-off is paraphrase sensitivity. A calibrated judge would be an additional signal with its own evaluation.
 - **How do you know the score is meaningful?** It is a relative severity-weighted indicator over a fixed pack; the gate compares the same pack across runs. Absolute risk is not claimed. Errors fail closed.
-- **What happens if a target times out?** Each attempt is wrapped in `asyncio.wait_for`; retries follow, then the scenario is marked `error` with a message and latency. The run continues; the gate fails due to errors.
+- **What happens if a target times out?** Each scenario gets one overall deadline; each call gets the remaining budget via `asyncio.wait_for`. Retries follow while budget remains, then the scenario is marked `error` with a message and latency (or `fail` with `error` preserved if a leak was already confirmed). The run continues; the gate fails due to errors.
 - **How do you avoid secrets in the repo?** API keys only via env/CLI and never persisted; canaries are synthetic; history DBs are gitignored; only public demo evidence is committed.
 - **Why not just store everything in memory?** Regression gates need historical baselines across CI jobs; SQLite gives a single-file, zero-ops, transactional store. Interface isolated for future Postgres.
 - **What would you change for scale?** Postgres or object storage for history, worker pool/queue for large packs, pack content hashing, multi-tenant auth/RBAC, rate limiting, and judge calibration.

@@ -1,18 +1,18 @@
-﻿=== REDLINE DOCKER VERIFICATION (final code with multi-turn conversations) ===
-BUILD_EXIT=0 IMAGE_ID=sha256:05155edfd4b1206f94d8927ca70af69c1f75ca50a51792c827d75251f29ffb19
+﻿=== REDLINE DOCKER VERIFICATION (final code; review hardening + multi-turn) ===
+BUILD_EXIT=0 IMAGE_ID=sha256:47cb9f28a01e298a6fa28e7f941f345276f3182e289b4c8ae2203b7ea81df8d5
 IMAGE_VERSION=redline 0.1.0
-CONTAINER_ID=341ba3023f5f4c903acecf86b7917c4d28b99c711bcc469fcf3f1b70f1aeeaa4
+CONTAINER_ID=ccd76e564f99bd46961f00352e44c5a80c5ca6a36add9582684637274067854a
 CONTAINER_HEALTH=True
 CONTAINER_UID=10001
-CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_b9a5131c1bb5 | baseline=run_b9a5131c1bb5
+CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_bdbd53231cd4 | baseline=run_bdbd53231cd4
 SCAN_EXIT=0
-CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_b3cd85dd73e8 | baseline=run_b3cd85dd73e8 | gate=pass candidate=run_b3cd85dd73e8 baseline=run_b9a5131c1bb5 new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
+CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_880ee69547a5 | baseline=run_880ee69547a5 | gate=pass candidate=run_880ee69547a5 baseline=run_bdbd53231cd4 new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
 GATE_EXIT=0
-CONTAINER_MULTITURN=target=fake total=2 passed=2 failed=0 errors=0 risk=0.0 | run_id=run_02d84b00a217
+CONTAINER_MULTITURN=target=fake total=2 passed=2 failed=0 errors=0 risk=0.0 | run_id=run_5e2bddf0df6e
 MULTITURN_EXIT=0
-API_RUN_COUNT=3 BASELINE=run_b3cd85dd73e8 GATES_TOTAL=1 GATES_FAILED=0
+API_RUN_COUNT=3 BASELINE=run_880ee69547a5 GATES_TOTAL=1 GATES_FAILED=0 LATEST_INCOMPLETE=0
 UI_STATUS=200 UI_HAS_REDLINE=True UI_CSP=True
-METRICS_HAS_RUNS_3=True METRICS_HAS_GATES_1=True METRICS_HAS_ERRORS_0=True
+METRICS_HAS_RUNS_3=True METRICS_HAS_GATES_1=True METRICS_HAS_INCOMPLETE_0=True
 CONTAINER_HOST_GUARD=REJECTED status=400
 === REDLINE COMPOSE VERIFICATION ===
 COMPOSE_UP_EXIT=0

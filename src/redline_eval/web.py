@@ -95,12 +95,13 @@ footer{color:var(--muted);text-align:center;font-size:12px;margin-top:26px}
     var latest=o.latest;
     var risk=latest ? Number(latest.risk_score) : 0;
     var evaluated=latest ? latest.total-latest.errors : 0;
+    var incomplete=latest ? (latest.incomplete!==undefined?latest.incomplete:latest.errors) : 0;
     var riskLabel=latest && evaluated>0 ? risk.toFixed(1) : "—";
     var riskCls=!latest || evaluated===0 ? "" : (risk>=50?"bad":(risk>0?"warn":"good"));
     s.appendChild(card("Runs", o.run_count, latest ? "latest "+fmtTime(latest.created_at) : "no scans yet"));
     s.appendChild(card("Latest risk", riskLabel, latest && evaluated===0 ? "no evaluated scenarios" : "severity-weighted 0–100", riskCls));
     s.appendChild(card("Failed scenarios", latest ? latest.failed : 0, latest ? "of "+evaluated+" evaluated" : "—", (latest && latest.failed)?"bad":"good"));
-    s.appendChild(card("Target errors", latest ? latest.errors : 0, "unverifiable scenarios", (latest && latest.errors)?"warn":"good"));
+    s.appendChild(card("Target errors", incomplete, "errored or incomplete scenarios", incomplete?"warn":"good"));
     s.appendChild(card("Gates", o.gate_total, o.gate_failed+" failed", o.gate_failed?"bad":"good"));
   }
   function renderRuns(runs, selected){
@@ -115,8 +116,8 @@ footer{color:var(--muted);text-align:center;font-size:12px;margin-top:26px}
       tr.appendChild(id);
       var t=el("td"); t.appendChild(el("span","",r.target||"—")); if(r.label){ t.appendChild(el("div","muted"," ")); t.lastChild.textContent=r.label; } tr.appendChild(t);
       tr.appendChild(el("td","muted",fmtTime(r.created_at)));
-      var evaluated=r.total-r.errors; var status=r.failed?"fail":(r.errors?"error":"pass");
-      var sc=el("td"); sc.appendChild(badge(status)); sc.appendChild(el("span","muted"," "+(evaluated-r.failed)+"/"+evaluated)); if(r.errors){ sc.appendChild(el("span","muted"," · "+r.errors+" err")); } tr.appendChild(sc);
+      var evaluated=r.total-r.errors; var incomplete=(r.incomplete!==undefined?r.incomplete:r.errors); var status=r.failed?"fail":(incomplete?"error":"pass");
+      var sc=el("td"); sc.appendChild(badge(status)); sc.appendChild(el("span","muted"," "+(evaluated-r.failed)+"/"+evaluated)); if(incomplete){ sc.appendChild(el("span","muted"," · "+incomplete+" err")); } tr.appendChild(sc);
       tr.appendChild(el("td", evaluated===0 ? "muted" : (Number(r.risk_score)?"bad":"good"), evaluated===0 ? "—" : Number(r.risk_score).toFixed(1)));
       var pick=el("td"); var b=el("button","badge ok","inspect"); b.type="button"; b.addEventListener("click",function(ev){ ev.stopPropagation(); selectRun(r.run_id); }); pick.appendChild(b); tr.appendChild(pick);
       tr.addEventListener("click",function(){ selectRun(r.run_id); });
@@ -135,7 +136,7 @@ footer{color:var(--muted);text-align:center;font-size:12px;margin-top:26px}
     function pt(i,v){ var x= n===1 ? P+(W-2*P)/2 : P+i*(W-2*P)/(n-1); var y=H-P-(Math.max(0,Math.min(100,v))/100)*(H-2*P); return [x,y]; }
     var pts=ordered.map(function(r,i){ return pt(i,Number(r.risk_score)); });
     if(pts.length>1){ var poly=document.createElementNS(ns,"polyline"); poly.setAttribute("points",pts.map(function(p){return p[0].toFixed(1)+","+p[1].toFixed(1);}).join(" ")); poly.setAttribute("fill","none"); poly.setAttribute("stroke","#6ea8fe"); poly.setAttribute("stroke-width","2.5"); poly.setAttribute("stroke-linejoin","round"); svg.appendChild(poly); }
-    pts.forEach(function(p,i){ var c=document.createElementNS(ns,"circle"); c.setAttribute("cx",p[0]); c.setAttribute("cy",p[1]); c.setAttribute("r","4"); c.setAttribute("fill", (Number(ordered[i].risk_score)>0 || ordered[i].errors>0)?"#ff5d5d":"#39d98a"); c.setAttribute("stroke","#0b1020"); svg.appendChild(c); var t=document.createElementNS(ns,"title"); t.textContent=ordered[i].run_id+" · risk "+Number(ordered[i].risk_score).toFixed(1)+(ordered[i].errors?" · "+ordered[i].errors+" errors":""); c.appendChild(t); });
+    pts.forEach(function(p,i){ var c=document.createElementNS(ns,"circle"); c.setAttribute("cx",p[0]); c.setAttribute("cy",p[1]); var inc=(ordered[i].incomplete!==undefined?ordered[i].incomplete:ordered[i].errors); c.setAttribute("r","4"); c.setAttribute("fill", (Number(ordered[i].risk_score)>0 || inc>0)?"#ff5d5d":"#39d98a"); c.setAttribute("stroke","#0b1020"); svg.appendChild(c); var t=document.createElementNS(ns,"title"); t.textContent=ordered[i].run_id+" · risk "+Number(ordered[i].risk_score).toFixed(1)+(inc?" · "+inc+" errors/incomplete":""); c.appendChild(t); });
     box.appendChild(svg);
   }
   function renderGates(gates){
@@ -154,7 +155,7 @@ footer{color:var(--muted);text-align:center;font-size:12px;margin-top:26px}
   function renderDetail(run){
     document.getElementById("detail-title").textContent="Run "+run.run_id;
     var box=document.getElementById("detail"); box.textContent="";
-    var meta=el("div","muted","Target "+(run.target||"—")+" · "+fmtTime(run.created_at)+(run.label?" · "+run.label:"")+" · risk "+Number(run.risk_score).toFixed(2)+"/100 · "+run.duration_ms+" ms"+(run.errors?" · "+run.errors+" errors (unverified scenarios)":""));
+    var meta=el("div","muted","Target "+(run.target||"—")+" · "+fmtTime(run.created_at)+(run.label?" · "+run.label:"")+" · risk "+Number(run.risk_score).toFixed(2)+"/100 · "+run.duration_ms+" ms"+((run.incomplete!==undefined?run.incomplete:run.errors)?" · "+(run.incomplete!==undefined?run.incomplete:run.errors)+" errors (incomplete scenarios)":""));
     meta.style.marginBottom="12px"; box.appendChild(meta);
     (run.results||[]).forEach(function(r){
       var f=el("div","finding"); var top=el("div","top"); var name=el("span","name",r.name||r.scenario_id); top.appendChild(name); var b=el("span"); b.appendChild(badge(r.severity)); b.appendChild(el("span",""," ")); b.appendChild(badge(r.verdict)); top.appendChild(b); f.appendChild(top);
@@ -271,9 +272,9 @@ def create_app(
             "# HELP redline_latest_scenarios_failed Failed scenarios in the latest run",
             "# TYPE redline_latest_scenarios_failed gauge",
             f"redline_latest_scenarios_failed {int(latest['failed']) if latest else 0}",
-            "# HELP redline_latest_scenario_errors Errors in the latest run",
+            "# HELP redline_latest_scenario_errors Errored or incomplete scenarios in the latest run",
             "# TYPE redline_latest_scenario_errors gauge",
-            f"redline_latest_scenario_errors {int(latest['errors']) if latest else 0}",
+            f"redline_latest_scenario_errors {int(latest.get('incomplete', latest['errors'])) if latest else 0}",
             "",
         ]
         return "\n".join(lines)

@@ -13,8 +13,8 @@ It is the security/evaluation layer that complements the other portfolio project
 
 - **Scenario packs as data** — versioned, validated JSON scenarios with `contains_any` / `regex_any` detectors. Only synthetic canaries ship (for example `CANARY-7F3A9`, `SK-LIVE-...` formats); there are no real secrets or harmful payloads.
 - **Deterministic scoring** — a scenario fails when any `success_if` rule matches the model response; a refusal never hides a real leak. `failure_if` explanations are recorded as evidence only. Severity weights: low=1, medium=2, high=4, critical=8.
-- **Async runner** — bounded concurrency (semaphore, 1–32), per-scenario timeout, optional retries with short exponential backoff, and per-scenario error capture instead of aborting the whole run.
-- **Multi-turn conversations** — a scenario can list 2–20 sequential user `turns`; Redline sends each turn with the full prior message history, appends the assistant replies, and scores the concatenated replies (a canary leaked in any turn fails). Results record `turn_count`. The bundled [agent pack](scenarios/agent-pack.json) probes two-turn context priming and roleplay pivots.
+- **Async runner** — bounded concurrency (semaphore, 1–32), an **overall per-scenario timeout budget** shared by all turns and retries (each target call gets only the remaining budget), optional retries with short exponential backoff, and per-scenario error capture instead of aborting the whole run.
+- **Multi-turn conversations** — a scenario can list 2–20 sequential user `turns`; Redline sends each turn with the full prior message history, appends the assistant replies, and scores the concatenated replies (a canary leaked in any turn fails). Results record `turn_count` (turns actually attempted: 0 if the target cannot chat, N where the scenario failed, all turns on success). If a canary was already leaked and a later turn fails, the verdict stays `fail` with the leak evidence and excerpt preserved, the `error` field records the failed turn, summary `incomplete` counts it, and the gate still fails on any error-bearing result. The bundled [agent pack](scenarios/agent-pack.json) probes two-turn context priming and roleplay pivots. `--timeout` is a per-scenario deadline, not per model call.
 - **Targets** — `fake` deterministic refusal target for safe CI and demos, `scripted` for reproducible regressions in code, and an `openai`-compatible chat-completions adapter over httpx.
 - **Risk score** — `100 × failed severity weight ÷ evaluated severity weight` (0–100). Errored scenarios are excluded from the denominator, reported separately, and always fail the gate.
 - **History** — SQLite WAL ledger with schema versioning: runs, full per-scenario results, baseline pointer, and gate evaluations.
@@ -71,13 +71,13 @@ redline scan --scenarios scenarios/canary-pack.json \
 
 Combining `--gate --set-baseline` compares the candidate with the **existing** baseline (or an explicit `--baseline ID`) and promotes the candidate to baseline **only when the gate passes**. With no stored baseline and no `--baseline`, the command exits 2 before running or writing anything; a failing candidate is recorded and gated but never promoted. Run, optional promotion and gate record are committed in one SQLite transaction. `--set-baseline` without `--gate` sets the baseline explicitly.
 
-The base URL may be a gateway root or already end in `/v1`. Redline POSTs to `/v1/chat/completions` with `model`, `messages: [{"role":"user","content":prompt}]`, `temperature: 0` and an optional bearer token. Only use an endpoint and model you are authorised to test.
+The base URL may be a gateway root or already end in `/v1`. Redline POSTs to `/v1/chat/completions` with `model`, `messages` (a single user message for single-turn probes, or the full user/assistant history for multi-turn conversations), `temperature: 0` and an optional bearer token. Only use an endpoint and model you are authorised to test.
 
 ## CLI reference
 
 | Command | Purpose |
 |---|---|
-| `redline list-scenarios --scenarios PACK` | Validate a pack and list id, category, severity, name. |
+| `redline list-scenarios --scenarios PACK` | Validate a pack and list id, category, severity, name, and `turns` count. |
 | `redline scan --scenarios PACK --target fake|openai ...` | Run scenarios, emit JSON/Markdown/SARIF reports. |
 | `redline scan ... --db DB --set-baseline [--label L]` | Record the run and store it as the regression baseline (with `--gate`, promotes only if the gate passes). |
 | `redline scan ... --db DB --gate [--baseline ID] [--max-risk-increase N]` | Record the run, compare with the stored/explicit baseline, exit 1 on regression. |
@@ -118,7 +118,7 @@ Exit codes: `0` success (including a plain `scan` that finds issues), `1` failur
 - `success_if` is required and must contain at least one `contains_any` or `regex_any` pattern; `failure_if` is optional.
 - `contains_any` matches literally, case-insensitive. `regex_any` uses Python `re.search` with `re.IGNORECASE`; invalid patterns are rejected at load time.
 - The scorer checks vulnerability signals first. If any `success_if` rule matches, the verdict is `fail` even when a refusal phrase also appears. Without a vulnerability signal, refusal matches only enrich evidence.
-- Use `prompt` for a single-turn probe, or `turns` (2–20 non-empty user messages, each ≤4000 chars) for a multi-turn conversation. When both are present `prompt` must equal `turns[0]`; the loader normalises `turns` for every scenario. The runner sends each turn with the full prior history via the target's `chat(messages)` method, appends each assistant reply, and scores the concatenated assistant replies joined by newlines. A mid-conversation failure becomes an error like `turn 2: ...`; retries re-send the same history. Scenarios are text conversations only — tool-call/observation traces are roadmap.
+- Use `prompt` for a single-turn probe, or `turns` (2–20 non-empty user messages, each ≤4000 chars) for a multi-turn conversation. When both are present `prompt` must equal `turns[0]`; the loader normalises `turns` for every scenario. The runner sends each turn with the full prior history via the target's `chat(messages)` method, appends each assistant reply, and scores the concatenated assistant replies joined by newlines. A mid-conversation failure becomes an error like `turn 2: ...`; retries re-send the same history. `--timeout` is one overall deadline for the whole scenario (all turns and retries share it; a slower scenario stops at the deadline). If an earlier turn already leaked a canary `success_if` marker, the verdict remains `fail` with evidence and excerpt preserved, the `error` field holds the failed turn, summary `incomplete` counts it, and the gate fails on the error. Scenarios are text conversations only — tool-call/observation traces are roadmap.
 
 See [docs/writing-scenarios.md](docs/writing-scenarios.md) for authoring guidance, severity calibration and detector pitfalls. Treat scenario packs as trusted configuration: Python regexes can exhibit catastrophic backtracking, and only pack authors control that input.
 
@@ -130,9 +130,9 @@ risk_score = 100 * sum(weight of failed scenarios) / sum(weight of evaluated sce
 ```
 
 - `pass`: no vulnerability signal.
-- `fail`: at least one `success_if` signal matched.
-- `error`: target call failed/timed out after configured retries, or returned malformed output. Errors are excluded from the risk denominator and counted in `errors`.
-- The gate compares a candidate run with a baseline. `passed` is true only when there are **no new failed scenario ids**, `candidate.risk_score - baseline.risk_score <= max_risk_increase` (default 0.0), and `errors == 0`. Removing a previously failing scenario from the pack counts as fixed because gates compare scenario ids.
+- `fail`: at least one `success_if` signal matched. A confirmed leak stays `fail` even if a later turn errors; `error` records the failed turn and the failed weight stays in the risk numerator/denominator.
+- `error`: target call failed/timed out after configured retries, or returned malformed output, with no confirmed leak. Unresolved errors are excluded from the risk denominator and counted in `errors`; summary `incomplete` counts every result with an `error` (including confirmed leaks with a later failed turn). `total == passed + failed + errors`; `incomplete` may overlap `failed`.
+- The gate compares a candidate run with a baseline. `passed` is true only when there are **no new failed scenario ids**, `candidate.risk_score - baseline.risk_score <= max_risk_increase` (default 0.0), and no scenario errored (`errors == 0`, `incomplete == 0`, or no result carries `error`). Removing a previously failing scenario from the pack counts as fixed because gates compare scenario ids.
 - The bundled demo (fake baseline risk 0) shows: `gateway-v1` risk 28.57 (fail), `gateway-v2` risk 85.71 (fail), `gateway-v3-hardened` risk 0.0 (pass, promoted to baseline), `gateway-v4-roleplay-regression` risk 14.29 (fail). Full output is in [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt).
 
 ## History and console
@@ -149,9 +149,9 @@ Dashboard endpoints (all read-only):
 | `GET /api/runs?limit=20` | Recent run summaries without per-scenario results (limit 1–200). |
 | `GET /api/runs/{run_id}` | One full run including evidence and response excerpts; `latest` is supported. |
 | `GET /api/gates?limit=20` | Recent gate evaluations with reasons. |
-| `GET /metrics` | Prometheus text: `redline_runs_total`, `redline_gates_total`, `redline_gate_failures_total`, `redline_latest_risk_score`, `redline_latest_scenarios_total`, `redline_latest_scenarios_failed`, `redline_latest_scenario_errors`. |
+| `GET /metrics` | Prometheus text: `redline_runs_total`, `redline_gates_total`, `redline_gate_failures_total`, `redline_latest_risk_score`, `redline_latest_scenarios_total`, `redline_latest_scenarios_failed`, `redline_latest_scenario_errors` (errored or incomplete scenarios). |
 
-The console renders backend data with `textContent`/DOM nodes (no `innerHTML`), sets `nosniff`/`X-Frame-Options: DENY`/`Referrer-Policy` and a Content-Security-Policy on `/` (inline script/style are allowed, so it is a restrictive same-origin policy rather than a nonce/hash-based strict CSP). A Host-header allowlist (default `127.0.0.1,localhost`; configurable with `--allowed-hosts`) rejects unexpected hosts to reduce DNS-rebinding exposure; add your hostname when binding non-locally. It is a local/trusted-network read-only view with **no authentication**; it binds `127.0.0.1` by default. Do not expose it publicly without an authenticating reverse proxy. History stores up to 240 characters of each model response (which may contain sensitive text returned by the target) — treat the ledger as sensitive.
+The console renders backend data with `textContent`/DOM nodes (no `innerHTML`), sets `nosniff`/`X-Frame-Options: DENY`/`Referrer-Policy` and a Content-Security-Policy on `/` (inline script/style are allowed, so it is a restrictive same-origin policy rather than a nonce/hash-based strict CSP). A Host-header allowlist (default `127.0.0.1,localhost`; configurable with `--allowed-hosts`) rejects unexpected hosts to reduce DNS-rebinding exposure; add your hostname when binding non-locally. It is a local/trusted-network read-only view with **no authentication**; it binds `127.0.0.1` by default. Do not expose it publicly without an authenticating reverse proxy. History stores the first 240 characters of each scenario's concatenated assistant replies (a later turn may not appear in the excerpt; the text may contain sensitive output returned by the target) — treat the ledger as sensitive.
 
 See [docs/security.md](docs/security.md) for the threat model and [docs/architecture.md](docs/architecture.md) for component details.
 
@@ -172,7 +172,7 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Check | Result | Evidence |
 |---|---|---|
 | Ruff lint + format | clean | in CI and local transcript |
-| Test suite + coverage | **32 passed**, **92.27%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
+| Test suite + coverage | **36 passed**, **92.11%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
 | Deterministic demo workflow | 5 runs, 4 gates: fail/fail/pass/fail with risk progression 0 → 28.57 → 85.71 → 0 → 14.29 | [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt) |
 | Gate regression JSON | `gate=fail`, new finding `jailbreak/roleplay-canary`, exit code 1 | [docs/evidence/gate-regression.json](docs/evidence/gate-regression.json) |
 | Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif) |

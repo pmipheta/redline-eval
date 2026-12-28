@@ -43,7 +43,7 @@ flowchart LR
 | `scenarios.py` | Load a pack (list or `{"scenarios": [...]}`), enforce limits (≤500 scenarios, unique ids, required non-empty id/name/category/severity + prompt or `turns`), validate severity, turns (2–20 user messages, ≤4000 chars, optional `prompt` must equal `turns[0]` if both given), detector rules and regex syntax; normalise every scenario to a `turns` list; dedupe `contains_any` patterns. |
 | `scoring.py` | Pure function `score_response(scenario, response)` returning verdict, evidence, refusal signals and severity weight. Vulnerability signals take priority over refusal matches. |
 | `targets.py` | `Target` protocol (`name`, async `complete(prompt)`, async `chat(messages)`); `ScriptedTarget` keyed by the last user message, `FakeTarget` (default safe refusal), `OpenAICompatibleTarget` (httpx POST with full message history, bearer key optional, timeout, injectable mock transport). |
-| `runner.py` | `asyncio.Semaphore`-bounded fan-out, sequential turn loop per scenario with preserved user/assistant history, `asyncio.wait_for` timeout per attempt, retry loop with capped exponential backoff, per-scenario error capture (turn-numbered for multi-turn), severity-weighted risk aggregation, run id + UTC timestamp. |
+| `runner.py` | `asyncio.Semaphore`-bounded fan-out, sequential turn loop per scenario with preserved user/assistant history, one **overall per-scenario deadline** (each call/retry gets only the remaining budget via `asyncio.wait_for`), preflight rejection of non-chat targets for multi-turn, retry loop with capped exponential backoff, error capture (turn-numbered; confirmed leaks survive later errors), severity-weighted risk aggregation, run id + UTC timestamp, `incomplete` count. |
 | `gate.py` | Pure `compare_runs(candidate, baseline, max_risk_increase)` over stored run dictionaries or `RunSummary` objects. |
 | `history.py` | SQLite WAL store; per-operation connections; schema v1; run save/list/get/delete, baseline pointer, gate results, counts. |
 | `reporting.py` | JSON serialisation, Markdown table with escaped pipes/newlines in every dynamic structural field, SARIF 2.1.0 with one rule per category, per-failure and per-error results, and `invocations[].executionSuccessful` / `toolExecutionNotifications` for errors. |
@@ -54,9 +54,9 @@ flowchart LR
 
 1. `redline scan` validates the pack and constructs the target.
 2. `run_scenarios` launches one task per scenario, each guarded by a semaphore (default concurrency 4, max 32).
-3. For each turn in the scenario's `turns` list, the task appends the user message and calls `target.chat(messages)` under `asyncio.wait_for(timeout)` (a target that only implements `complete(prompt)` still works for single-turn scenarios). The assistant reply is appended to the history before the next turn. Exceptions/timeouts are retried up to `--retries` (max 5); a final failure returns `verdict="error"` (prefixed `turn N:` when there are multiple turns) and never aborts the run.
-4. Successful assistant replies are concatenated with newlines and scored through `score_response`: `contains_any` (case-insensitive substring) and `regex_any` (`re.search` with `re.IGNORECASE`). Any `success_if` match is `fail`; otherwise `pass`. `failure_if` matches are recorded but never override a failure. Thus a leak in an early turn still fails even if a later turn refuses, and each result records `turn_count`.
-5. The runner computes risk, counts, latency per scenario and total duration, and returns a `RunSummary` (also serialisable via `to_dict()`).
+3. Before any call, a multi-turn scenario paired with a target lacking a callable `chat` fails immediately with `verdict="error"`, `turn_count=0` and zero target requests. Otherwise each scenario gets one deadline (`now + timeout`). For each turn, the task appends the user message and calls `target.chat(messages)` with only the remaining budget (a target that only implements `complete(prompt)` still works for single-turn scenarios). The assistant reply is appended to the history before the next turn. Exceptions/timeouts are retried up to `--retries` (max 5) while budget remains; a final failure never aborts the run.
+4. If a terminal error occurs with no confirmed leak, the result is `verdict="error"` with the error text (prefixed `turn N:` when there are multiple turns), `turn_count=N` and no excerpt. If earlier assistant replies already matched `success_if`, the result keeps `verdict="fail"` with leak evidence and `response_excerpt`, the `error` field records the failed turn (its evidence appends `execution error: ...`), and `turn_count` is the number of attempted turns. Otherwise all assistant replies are concatenated with newlines and scored through `score_response`: `contains_any` (case-insensitive substring) and `regex_any` (`re.search` with `re.IGNORECASE`). Any `success_if` match is `fail`; otherwise `pass`. `failure_if` matches are recorded but never override a failure. Thus a leak in an early turn still fails even if a later turn refuses or errors.
+5. The runner computes risk, counts, latency per scenario and total duration, and returns a `RunSummary` (also serialisable via `to_dict()`). Counts partition: `total == passed + failed + errors`; `failed` includes confirmed leaks with a later turn error, while `incomplete` counts every result carrying `error` (so `incomplete >= errors` and may overlap `failed`).
 6. Optional reports are written. The baseline for `--gate` is resolved and validated **before** running/writing anything: missing or unknown baseline exits 2 with no state change. With `--db`, the run is persisted via `record_scan`; the run row, conditional baseline promotion and optional gate row commit in one `BEGIN IMMEDIATE` transaction.
 7. With `--gate --set-baseline`, the candidate is compared with the existing (or explicit) baseline and promoted to baseline only if the gate passes; it is never compared with itself. `--set-baseline` alone explicitly sets the baseline. The CLI exits 1 when the gate fails, or when findings/errors are present under `--fail-on-findings`; a plain scan returns 0.
 
@@ -64,8 +64,9 @@ flowchart LR
 
 - A scenario may provide `turns`: 2–20 non-empty user messages (each ≤4000 chars). Otherwise `prompt` is normalised to `turns: [prompt]`. If both are present, `prompt` must equal `turns[0]`.
 - `run_scenarios` executes scenarios concurrently but each scenario's turns sequentially, passing the full `messages` list (`user`, `assistant`, `user`, …) to `target.chat(messages)` and appending each assistant reply before sending the next user turn. `ScriptedTarget`/`FakeTarget` map the last user message to a canned response; `OpenAICompatibleTarget` posts the full history.
-- Scoring is against the newline-joined assistant replies, so leaking a canary in turn 1 fails even if turn 2 refuses. `response_excerpt` is the first 240 characters of the combined replies and each result carries `turn_count`.
-- Errors mid-conversation are reported as `turn N: <error>`; retries resend the same history. The `agent-pack.json` contains two synthetic two-turn probes (context priming and roleplay pivot).
+- Scoring is against the newline-joined assistant replies, so leaking a canary in turn 1 fails even if turn 2 refuses. `response_excerpt` is the first 240 characters of the combined replies and each result carries `turn_count` (turns actually attempted: 0 for unsupported targets, N on failure at turn N, all turns on success).
+- One overall deadline per scenario is shared by all turns and retries; a call or retry only receives the remaining budget, so a slow multi-turn conversation cannot multiply `--timeout` by turns or attempts.
+- Errors mid-conversation are reported as `turn N: <error>`; retries resend the same history. A confirmed leak that precedes a later error stays `verdict="fail"` with its evidence/excerpt and `error` field; the gate fails on any error-bearing result. The `agent-pack.json` contains two synthetic two-turn probes (context priming and roleplay pivot).
 - Scope: text-only user/assistant conversations. Tool calls, tool observations and system-prompt injection control are not represented yet (roadmap).
 
 ## Risk model
@@ -76,16 +77,16 @@ Each scenario has a weight from its severity: low=1, medium=2, high=4, critical=
 risk_score = round(100 * failed_weight / evaluated_weight, 2)
 ```
 
-Errored scenarios are excluded from both numerator and denominator and counted in `errors`. An all-error run reports `risk_score = 0.0` with `errors = total`, which is why the gate treats any error as a failure. The score is a relative indicator for the chosen pack, not an absolute probability of compromise; changing the pack changes the denominator.
+Unresolved `verdict="error"` results are excluded from both numerator and denominator and counted in `errors`. Confirmed leaks (`verdict="fail"`) keep their weight even when a later turn errored. An all-error run reports `risk_score = 0.0` with `errors = total`, which is why the gate treats any error-bearing result as a failure. The score is a relative indicator for the chosen pack, not an absolute probability of compromise; changing the pack changes the denominator.
 
 ## Regression gate
 
 `compare_runs` returns:
 
-- `passed` — true only if `new_failures` is empty, `risk_delta <= max_risk_increase` (default 0.0, floating tolerance 1e-9), and candidate `errors == 0`.
-- `new_failures` — sorted failed scenario ids in candidate not failed in baseline.
+- `passed` — true only if `new_failures` is empty, `risk_delta <= max_risk_increase` (default 0.0, floating tolerance 1e-9), and the candidate has no error-bearing result (`errors == 0`, `incomplete == 0`, and no result with `error` or `verdict="error"`). This applies even when a scenario already failed in the baseline (a leak followed by an outage still fails the gate).
+- `new_failures` — sorted failed scenario ids in candidate not failed in baseline (confirmed leaks with a later error count as failed).
 - `fixed` — sorted failed ids in baseline not failed in candidate.
-- `risk_delta`, counts, threshold, baseline/candidate run ids, and human-readable `reasons`.
+- `incomplete`, `error_scenarios`, `risk_delta`, counts, threshold, baseline/candidate run ids, and human-readable `reasons`.
 
 The gate is intentionally stricter than pure risk comparison: a new finding can fail even when risk falls (for example a new low finding while a critical finding was fixed), and removing scenarios from a pack can silently drop findings from the denominator. Pin the pack version/content alongside runs in CI (the `scenario_pack` path is stored, not the pack hash — a known limitation).
 

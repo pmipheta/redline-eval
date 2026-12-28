@@ -46,8 +46,16 @@ def compare_runs(
             f"{baseline.get('risk_score', 0.0)} -> {candidate.get('risk_score', 0.0)}"
         )
     errors = int(candidate.get("errors", 0) or 0)
-    if errors > 0:
-        reasons.append(f"{errors} scenario(s) errored and could not be verified")
+    incomplete = int(candidate.get("incomplete", 0) or 0)
+    error_ids = [
+        str(r.get("scenario_id", "?"))
+        for r in candidate.get("results", []) or []
+        if r.get("error") or r.get("verdict") == "error"
+    ]
+    error_count = max(errors, incomplete, len(error_ids))
+    if error_count > 0:
+        suffix = ": " + ", ".join(error_ids[:5]) if error_ids else ""
+        reasons.append(f"{error_count} scenario(s) errored and could not be verified{suffix}")
     return {
         "passed": not reasons,
         "reasons": reasons,
@@ -61,4 +69,6 @@ def compare_runs(
         "candidate_risk_score": candidate.get("risk_score", 0.0),
         "baseline_run_id": baseline.get("run_id", ""),
         "candidate_run_id": candidate.get("run_id", ""),
+        "incomplete": incomplete,
+        "error_scenarios": error_ids,
     }

@@ -354,7 +354,8 @@ def test_dashboard_rejects_untrusted_hosts_and_marks_errors(tmp_path):
     custom = TestClient(create_app(db, allowed_hosts=["dashboard.internal"]))
     assert custom.get("/healthz", headers={"Host": "dashboard.internal"}).status_code == 200
     assert custom.get("/healthz", headers={"Host": "127.0.0.1"}).status_code == 400
-    assert 'r.failed?"fail":(r.errors?"error":"pass")' in DASHBOARD_HTML
+    assert "var incomplete=(r.incomplete!==undefined?r.incomplete:r.errors);" in DASHBOARD_HTML
+    assert 'var status=r.failed?"fail":(incomplete?"error":"pass");' in DASHBOARD_HTML
     assert "evaluated===0" in DASHBOARD_HTML
     import asyncio
 

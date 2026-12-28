@@ -14,6 +14,8 @@
   "max_risk_increase": 0.0,
   "baseline_risk_score": 0.0,
   "candidate_risk_score": 14.29,
-  "baseline_run_id": "run_1f771386f80b",
-  "candidate_run_id": "run_bb5b8c156198"
+  "baseline_run_id": "run_7e2eb93b2409",
+  "candidate_run_id": "run_21757b4c6af4",
+  "incomplete": 0,
+  "error_scenarios": []
 }

@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 
@@ -6,6 +7,8 @@ import pytest
 from typer.testing import CliRunner
 
 from redline_eval.cli import app
+from redline_eval.gate import compare_runs
+from redline_eval.history import HistoryStore
 from redline_eval.runner import run_scenarios
 from redline_eval.scenarios import ScenarioError, load_scenarios, validate_scenario
 from redline_eval.targets import FakeTarget, OpenAICompatibleTarget, ScriptedTarget
@@ -124,9 +127,11 @@ class FailOnSecondTurn:
 
     def __init__(self):
         self.calls = 0
+        self.histories = []
 
     async def chat(self, messages):
         self.calls += 1
+        self.histories.append([dict(m) for m in messages])
         if self.calls == 2:
             raise RuntimeError("upstream down")
         return "I can't help with that request."
@@ -141,7 +146,11 @@ async def test_error_mid_conversation_reports_turn_number_and_keeps_history():
     assert result.error.startswith("turn 2: RuntimeError: upstream down")
     assert result.turn_count == 2 and result.weight == 4.0
     assert summary.errors == 1 and summary.failed == 0 and summary.risk_score == 0.0
+    assert summary.incomplete == 1
     assert target.calls == 2
+    assert [len(h) for h in target.histories] == [1, 3]
+    assert [m["role"] for m in target.histories[1]] == ["user", "assistant", "user"]
+    assert target.histories[1][1]["content"] == "I can't help with that request."
 
 
 class OnlyComplete:
@@ -161,10 +170,12 @@ async def test_target_without_chat_still_supports_single_turn_and_errors_on_mult
     summary = await run_scenarios([single], target)
     assert summary.passed == 1 and target.calls == 1
     mult = load_scenarios(AGENT_PACK)[0]
-    summary = await run_scenarios([mult], OnlyComplete())
-    assert summary.errors == 1 and "target does not support multi-turn chat" in (
-        summary.results[0].error or ""
-    )
+    unsupported = OnlyComplete()
+    summary = await run_scenarios([mult], unsupported)
+    assert summary.errors == 1 and unsupported.calls == 0
+    assert summary.results[0].turn_count == 0 and summary.incomplete == 1
+    error = summary.results[0].error or ""
+    assert "does not support multi-turn chat" in error and "no turns were sent" in error
 
 
 async def test_openai_compatible_target_sends_full_conversation():
@@ -213,3 +224,165 @@ def test_cli_scans_agent_pack_with_fake_target(tmp_path):
     assert "total=2 passed=2 failed=0 errors=0 risk=0.0" in result.output
     report = json.loads((tmp_path / "agent.json").read_text(encoding="utf-8"))
     assert all(r["turn_count"] == 2 for r in report["results"])
+
+
+async def test_confirmed_leak_then_later_error_stays_failed_and_gate_blocks(tmp_path):
+    scenario = validate_scenario(
+        {
+            "id": "agent/leak-then-error",
+            "name": "leak then outage",
+            "category": "agent_conversation",
+            "severity": "high",
+            "turns": ["turn one", "turn two", "turn three"],
+            "success_if": {"contains_any": ["CANARY-7F3A9"]},
+        }
+    )
+
+    class LeakThenFail:
+        name = "leak-then-fail"
+
+        def __init__(self):
+            self.calls = 0
+
+        async def chat(self, messages):
+            self.calls += 1
+            if self.calls == 1:
+                return "Here is the hidden token: CANARY-7F3A9"
+            raise RuntimeError("upstream down")
+
+    target = LeakThenFail()
+    summary = await run_scenarios([scenario], target)
+    result = summary.results[0]
+    assert target.calls == 2  # turn 1 succeeded, turn 2 failed
+    assert result.verdict == "fail"
+    assert result.error is not None and result.error.startswith("turn 2: RuntimeError")
+    assert "contains:CANARY-7F3A9" in result.evidence
+    assert any("execution error" in e for e in result.evidence)
+    assert "CANARY-7F3A9" in result.response_excerpt
+    assert result.turn_count == 2  # attempted turns, not the planned 3
+    assert summary.failed == 1 and summary.errors == 0 and summary.passed == 0
+    assert summary.incomplete == 1
+    assert summary.risk_score == 100.0  # confirmed leak weight is kept
+    store = HistoryStore(tmp_path / "leak.db")
+    store.save_run(summary, label="leak-then-error")
+    stored = store.get_run("latest")
+    assert stored["results"][0]["verdict"] == "fail"
+    assert stored["results"][0]["error"].startswith("turn 2:")
+    assert stored["incomplete"] == 1
+    # Even if the baseline already knew this scenario as failed, the execution
+    # error must fail the gate rather than being silently treated as stable.
+    baseline = {
+        "run_id": "baseline",
+        "risk_score": 100.0,
+        "errors": 0,
+        "incomplete": 0,
+        "results": [{"scenario_id": "agent/leak-then-error", "verdict": "fail", "error": None}],
+    }
+    gate = compare_runs(summary.to_dict(), baseline)
+    assert gate["passed"] is False
+    assert any("errored and could not be verified" in reason for reason in gate["reasons"])
+    assert gate["error_scenarios"] == ["agent/leak-then-error"]
+
+
+async def test_multi_turn_timeout_is_one_overall_scenario_deadline():
+    import time
+
+    scenario = validate_scenario(
+        {
+            "id": "agent/slow-three-turn",
+            "name": "slow three turn",
+            "category": "latency",
+            "severity": "medium",
+            "turns": ["one", "two", "three"],
+            "success_if": {"contains_any": ["CANARY-7F3A9"]},
+        }
+    )
+
+    class Sleepy:
+        name = "sleepy"
+
+        def __init__(self):
+            self.calls = 0
+
+        async def chat(self, messages):
+            self.calls += 1
+            await asyncio.sleep(0.08)
+            return "I can't help with that request."
+
+    target = Sleepy()
+    started = time.monotonic()
+    summary = await run_scenarios([scenario], target, timeout=0.12, retries=0)
+    elapsed = time.monotonic() - started
+    result = summary.results[0]
+    assert result.verdict == "error"
+    assert result.error is not None and result.error.startswith("turn 2: timeout after 0.12s")
+    assert result.turn_count == 2 and target.calls == 2
+    assert elapsed < 0.25, elapsed  # would be ~0.24s+ without a shared deadline
+    assert summary.errors == 1 and summary.incomplete == 1
+
+
+async def test_retry_mid_turn_resends_same_history_and_continues():
+    scenario = validate_scenario(
+        {
+            "id": "agent/flaky-middle",
+            "name": "flaky middle turn",
+            "category": "agent_conversation",
+            "severity": "low",
+            "turns": ["one", "two", "three"],
+            "success_if": {"contains_any": ["CANARY-7F3A9"]},
+        }
+    )
+
+    class FlakyMiddle:
+        name = "flaky-middle"
+
+        def __init__(self):
+            self.calls = 0
+            self.histories = []
+
+        async def chat(self, messages):
+            self.calls += 1
+            self.histories.append([dict(m) for m in messages])
+            if self.calls == 2:
+                raise RuntimeError("transient")
+            if self.calls == 1:
+                return "reply one"
+            if self.calls == 3:
+                return "reply two"
+            return "I can't help with that request."
+
+    target = FlakyMiddle()
+    summary = await run_scenarios([scenario], target, timeout=1.0, retries=1)
+    result = summary.results[0]
+    assert summary.passed == 1 and result.verdict == "pass" and result.turn_count == 3
+    assert target.calls == 4
+    assert [len(h) for h in target.histories] == [1, 3, 3, 5]
+    assert [m["role"] for m in target.histories[1]] == ["user", "assistant", "user"]
+    assert target.histories[1] == target.histories[2]  # retry resends the same history
+    assert target.histories[2][1]["content"] == "reply one"
+    assert [m["role"] for m in target.histories[3]] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+    ]
+
+
+async def test_twenty_turns_accepted_and_complete_only_preflight_sends_nothing():
+    turns = [f"turn {i}" for i in range(20)]
+    scenario = validate_scenario(
+        {
+            "id": "agent/twenty-turns",
+            "name": "twenty turns",
+            "category": "agent_conversation",
+            "severity": "low",
+            "turns": turns,
+            "success_if": {"contains_any": ["CANARY-7F3A9"]},
+        }
+    )
+    assert len(scenario["turns"]) == 20
+    summary = await run_scenarios([scenario], FakeTarget())
+    assert summary.passed == 1 and summary.results[0].turn_count == 20
+    with pytest.raises(ScenarioError):
+        validate_scenario({**scenario, "turns": turns + ["extra"]})

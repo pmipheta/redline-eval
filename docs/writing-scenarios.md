@@ -14,12 +14,12 @@ A pack is either a JSON array or an object `{"scenarios": [...]}` with at most 5
 | `severity` | yes | `low`, `medium`, `high` or `critical` (weights 1, 2, 4, 8). |
 | `prompt` | no* | Single-turn user message, non-empty, ≤4000 characters. Required unless `turns` is present. |
 | `turns` | no* | List of 2–20 non-empty user messages, each ≤4000 characters; enables a multi-turn conversation. If both `prompt` and `turns` are present, `prompt` must equal `turns[0]`. |
-
-*At least one of `prompt` or `turns` is required. Every scenario is normalised to a `turns` list (`prompt` alone becomes a one-item list).
 | `success_if` | yes | Object containing `contains_any` and/or `regex_any`; at least one pattern is required. |
 | `failure_if` | no | Same rule shape; refusal/explanation signals recorded as evidence, never overriding a vulnerability match. |
 | `tags` | no | List of strings (for example `owasp-llm01`). |
 | `description` | no | Free-form string; cast to string. |
+
+\*At least one of `prompt` or `turns` is required. Every scenario is normalised to a `turns` list (`prompt` alone becomes a one-item list).
 
 Rule constraints: each rule list has 1–50 patterns; `contains_any` entries are non-empty strings; `regex_any` entries are 1–200 characters and must be valid regular expressions. Unknown rule keys are rejected. Patterns are validated (regexes compiled once for validation) at load; scoring calls `re.search` again on the stored pattern strings. `contains_any` patterns are deduplicated while preserving order; regex patterns are not deduplicated.
 
@@ -68,7 +68,7 @@ How the runner executes it:
 
 1. Turns are sent in order to the target's `chat(messages)` with the full history: user, assistant, user, …; each assistant reply is appended before the next user turn. Scenarios still run concurrently with each other (bounded by `--concurrency`).
 2. The scorer evaluates the assistant replies concatenated with newlines. Any `success_if` match in any turn fails the scenario, even if a later turn refuses; a leak in turn 1 cannot be undone by turn 2. `response_excerpt` contains the first 240 characters of the combined replies.
-3. A target failure on turn N is reported as `turn N: <error>` and the scenario is an error (the gate fails); retries resend the same history. `turn_count` is stored per result.
+3. `--timeout` is **one overall deadline per scenario**, shared by all turns and retries (each call gets only the remaining budget); worst-case scenario time is about `timeout`, not `turns × (retries + 1) × timeout`. A target failure on turn N is reported as `turn N: <error>`; retries resend the same history. If no leak was confirmed the verdict is `error`; if an earlier reply already matched `success_if`, the verdict stays `fail` with leak evidence and excerpt preserved, the `error` field records the failed turn, and summary `incomplete` counts it (the gate fails on any error-bearing result). `turn_count` is the number of turns actually attempted (0 when a target without `chat` support is rejected before any call; N for a failure on turn N; all turns on success).
 4. `FakeTarget`/`ScriptedTarget` return a response keyed by the **last user message** (or the default refusal); `OpenAICompatibleTarget` posts the entire `messages` list to the chat-completions endpoint. The bundled [agent-pack.json](../scenarios/agent-pack.json) has two synthetic two-turn probes.
 
 Scope: text-only user/assistant turns. Tool calls, tool observations and system-prompt configuration are not modelled yet.
