@@ -7,7 +7,7 @@ branding:
 
 inputs:
   scenarios:
-    description: Scenario pack path in the calling repository.
+    description: Scenario pack path in the calling repository. The default falls back to this Action's bundled canary pack when scenarios/canary-pack.json is absent.
     required: false
     default: scenarios/canary-pack.json
   target:
@@ -35,7 +35,7 @@ inputs:
     required: false
     default: redline-reports
   baseline:
-    description: Optional explicit prior baseline run id (also recomputes a gate snapshot).
+    description: Optional explicit prior baseline run id for gate mode; requires gate 'true' and must differ from the candidate run.
     required: false
     default: ""
   gate:
@@ -98,6 +98,15 @@ runs:
       run: |
         set -uo pipefail
         mkdir -p "$REDLINE_REPORT_DIR"
+        if [ ! -f "$REDLINE_SCENARIOS" ]; then
+          if [ "$REDLINE_SCENARIOS" = "scenarios/canary-pack.json" ] && [ -f "$GITHUB_ACTION_PATH/scenarios/canary-pack.json" ]; then
+            REDLINE_SCENARIOS="$GITHUB_ACTION_PATH/scenarios/canary-pack.json"
+            echo "::notice title=Redline::Using the Action's bundled scenarios/canary-pack.json"
+          else
+            echo "::error title=Redline::Scenario pack not found: $REDLINE_SCENARIOS"
+            exit 2
+          fi
+        fi
         args=(scan
           --scenarios "$REDLINE_SCENARIOS"
           --target "$REDLINE_TARGET"
