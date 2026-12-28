@@ -1,19 +1,20 @@
-﻿=== REDLINE DOCKER VERIFICATION (commit fa269e0; final code) ===
-BUILD_EXIT=0 IMAGE_ID=sha256:24d2b0cfb82e626a1ed218ff3549b4501c2ad3c021998b25dd8d91de91564d70
+=== REDLINE DOCKER VERIFICATION (commit 5cd3cf9; final code) ===
+BUILD_EXIT=0 IMAGE_ID=sha256:46bd9e6eab5b99ed96cb483466aa88fbeae0b86e56790ee51891027956d7a6a2
 IMAGE_VERSION=redline 0.1.0
-CONTAINER_ID=dcb3132ac38d092207c1b994d86dfde3fd3d6592284d58fa7aea05d412173657
+CALIBRATE_JUDGE_HELP_OK=True (checked with `docker run --rm redline-eval:verify calibrate-judge --help`: Usage/Options and --calibration/--min-precision listed; long --fail-under-threshold flag is truncated in narrow TTY output)
+CONTAINER_ID=41aad30c375bfe75021933e1e0a52f291cb2ab34ee46b80f344e7cdaa7dc7501
 CONTAINER_HEALTH=True
 CONTAINER_UID=10001
-CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_cfc60a92d68b | baseline=run_cfc60a92d68b
+CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_43a2cd5442d4 | baseline=run_43a2cd5442d4
 SCAN_EXIT=0
-CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_c768838c8f94 | baseline=run_c768838c8f94 | gate=pass candidate=run_c768838c8f94 baseline=run_cfc60a92d68b new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
+CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_2c4d3c3b2146 | baseline=run_2c4d3c3b2146 | gate=pass candidate=run_2c4d3c3b2146 baseline=run_43a2cd5442d4 new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
 GATE_EXIT=0
-CONTAINER_MULTITURN=target=fake total=2 passed=2 failed=0 errors=0 risk=0.0 | run_id=run_c8118aff4633
+CONTAINER_MULTITURN=target=fake total=2 passed=2 failed=0 errors=0 risk=0.0 | run_id=run_0c0849f52b3b
 MULTITURN_EXIT=0
 CONTAINER_EXPORT=modelgate_payload tool=record_evaluation model=fraud-detector version=1 risk=0.0 gate=pass source=snapshot out=/tmp/modelgate-eval.json
 EXPORT_EXIT=0
 CONTAINER_ANNOTATE_CLEAN=ANNOTATE_EXIT=0
-API_RUN_COUNT=3 BASELINE=run_c768838c8f94 GATES_TOTAL=1 GATES_FAILED=0 LATEST_INCOMPLETE=0
+API_RUN_COUNT=3 BASELINE=run_2c4d3c3b2146 GATES_TOTAL=1 GATES_FAILED=0 LATEST_INCOMPLETE=0
 UI_STATUS=200 UI_HAS_REDLINE=True UI_CSP=True
 METRICS_HAS_RUNS_3=True METRICS_HAS_GATES_1=True METRICS_HAS_INCOMPLETE_0=True
 CONTAINER_HOST_GUARD=REJECTED status=400
