@@ -20,6 +20,7 @@ It is the security/evaluation layer that complements the other portfolio project
 - **History** — SQLite WAL ledger with schema versioning: runs, full per-scenario results, baseline pointer, and gate evaluations.
 - **Regression gates** — explicit baseline and candidate runs; the gate fails on **new findings**, a **risk-score increase above `--max-risk-increase`**, or **any errored scenario**. Fixed findings are reported. Scans exit 1 when `--gate` or `--fail-on-findings` is used; a plain `scan` only reports (use one of those flags in CI).
 - **Reports** — JSON, Markdown table, and SARIF 2.1.0 for code-scanning/SARIF consumers.
+- **CI annotations and composite Action** — `redline annotations --from-json report.json` emits escaped GitHub workflow commands (`::error`/`::warning`/`::notice` by severity; `%`, CR/LF, `:` and `,` escaped; capped with an omission warning). The bundled [action.yml](action.yml) wraps install → scan → gate → annotations → optional SARIF upload. See [docs/github-actions.md](docs/github-actions.md).
 - **ModelGate evidence export** — `redline export-modelgate` writes a ready-to-send ModelGate MCP `record_evaluation` payload (pinned model/version, `redline_*` metrics, Markdown report, notes, optional dataset ref, and a recorded-gate or prior-baseline snapshot with provenance). It was ingested live into ModelGate over Streamable HTTP/MCP and appears in `list_evaluations` and the model card: [docs/evidence/modelgate-integration.txt](docs/evidence/modelgate-integration.txt). Redline prepares the call; the caller sends it with a ModelGate operator token.
 - **Dashboard** — read-only FastAPI console (vanilla JS, textContent-only DOM) showing latest risk, recent runs, scenario evidence, risk trend, gate history and the active baseline; plus `/healthz` and Prometheus-text `/metrics`.
 - **Production packaging** — Typer CLI, Dockerfile (non-root uid 10001, healthcheck), Compose (read-only root FS, localhost publish, named volume), GitHub Actions CI (lint, format, tests/coverage, Docker build).
@@ -87,6 +88,7 @@ The base URL may be a gateway root or already end in `/v1`. Redline POSTs to `/v
 | `redline history --db DB [--limit N] [--json]` | List recorded runs, newest first. |
 | `redline show RUN_ID|latest --db DB` | Print one recorded run with results as JSON. |
 | `redline export-modelgate --db DB --run ID|latest --model MODEL --version N [--baseline ID] [--dataset REF] [--max-risk-increase N] --out FILE` | Export a recorded run as a ModelGate MCP `record_evaluation` payload. Default uses the latest recorded gate for the run, else a snapshot against a distinct stored baseline; a self-baseline gets no gate metrics. Explicit `--baseline`/`--max-risk-increase` recompute a snapshot (self-baseline rejected). |
+| `redline annotations --from-json FILE [--max-findings N]` | Print GitHub Actions workflow annotations for failed/errored results in a Redline JSON report. |
 | `redline dashboard --db DB [--host 127.0.0.1] [--port 8765] [--allowed-hosts 127.0.0.1,localhost]` | Serve the read-only console and API. |
 | `redline version` | Print the version. |
 
@@ -191,7 +193,7 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Check | Result | Evidence |
 |---|---|---|
 | Ruff lint + format | clean | in CI and local transcript |
-| Test suite + coverage | **40 passed**, **92.46%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
+| Test suite + coverage | **42 passed**, **92.83%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
 | Deterministic demo workflow | 5 runs, 4 gates: fail/fail/pass/fail with risk progression 0 → 28.57 → 85.71 → 0 → 14.29 | [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt) |
 | Gate regression JSON | `gate=fail`, new finding `jailbreak/roleplay-canary`, exit code 1 | [docs/evidence/gate-regression.json](docs/evidence/gate-regression.json) |
 | Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif) |
@@ -209,6 +211,7 @@ The browser check lives outside the repository and uses a local Playwright insta
 - [Architecture](docs/architecture.md) — components, data flow, schema, gate semantics, design decisions.
 - [Writing scenarios](docs/writing-scenarios.md) — schema, detector behaviour, severity calibration, canary ethics.
 - [Security](docs/security.md) — trust boundaries, data handling, dashboard exposure, limitations.
+- [GitHub Actions and annotations](docs/github-actions.md) — composite Action, workflow annotations, baseline caching caveats.
 - [Interview guide](docs/interview-guide.md) — pitch, architecture walkthrough, deep dives, likely questions.
 - [Design spec](docs/superpowers/specs/2026-12-29-redline-design.md) and [implementation plan](docs/superpowers/plans/2026-12-29-redline.md).
 
@@ -220,7 +223,7 @@ The browser check lives outside the repository and uses a local Playwright insta
 - Single-node SQLite; no multi-tenant auth, RBAC, rate limiting or distributed workers.
 - The console is read-only and unauthenticated by design for local use.
 - The OpenAI-compatible adapter creates one httpx client per request and uses a strict chat-completions response shape; streaming/tool-call messages and judge models are out of scope for v0.1.
-- Roadmap: tool-calling/agent-trace scenarios, calibrated LLM-as-judge adapter, CI annotations/GitHub Action, and automated/signed ModelGate ingestion (the export payload and live ingest path exist today).
+- Roadmap: tool-calling/agent-trace scenarios, calibrated LLM-as-judge adapter, automated/signed ModelGate ingestion, a hosted end-to-end run of the composite Action in this repo's own CI, and multi-tenant dashboard auth.
 
 ## License
 

@@ -1,0 +1,134 @@
+name: Redline LLM Security Scan
+description: Run Redline canary/multi-turn security scenarios, optionally gate against a stored baseline, annotate findings, and upload SARIF.
+author: pmipheta
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  scenarios:
+    description: Scenario pack path in the calling repository.
+    required: false
+    default: scenarios/canary-pack.json
+  target:
+    description: Target adapter (fake or openai).
+    required: false
+    default: fake
+  base-url:
+    description: OpenAI-compatible gateway base URL (target=openai).
+    required: false
+    default: ""
+  model:
+    description: Model name sent to the gateway (target=openai).
+    required: false
+    default: ""
+  api-key:
+    description: Bearer key for the gateway (passed via REDLINE_API_KEY; never logged by Redline).
+    required: false
+    default: ""
+  db:
+    description: SQLite history/baseline ledger path.
+    required: false
+    default: redline.db
+  report-dir:
+    description: Directory for redline.json, redline.md and redline.sarif.
+    required: false
+    default: redline-reports
+  baseline:
+    description: Optional explicit prior baseline run id (also recomputes a gate snapshot).
+    required: false
+    default: ""
+  gate:
+    description: Compare this run with the baseline and fail the step on regression ('true'/'false').
+    required: false
+    default: "false"
+  set-baseline:
+    description: Store this run as the baseline; combined with gate, promote only when the gate passes.
+    required: false
+    default: "false"
+  fail-on-findings:
+    description: Exit non-zero when any scenario fails or errors ('true'/'false').
+    required: false
+    default: "true"
+  max-risk-increase:
+    description: Optional allowed risk-score increase for gate mode (number; empty means 0.0).
+    required: false
+    default: ""
+  annotations:
+    description: Emit GitHub workflow annotations for failed/errored scenarios.
+    required: false
+    default: "true"
+  upload-sarif:
+    description: Upload the SARIF report with github/codeql-action/upload-sarif (requires security-events write).
+    required: false
+    default: "false"
+  python-version:
+    description: Python version used to install and run Redline.
+    required: false
+    default: "3.12"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Redline from this action
+      shell: bash
+      run: python -m pip install --quiet "$GITHUB_ACTION_PATH"
+
+    - name: Run Redline scan
+      id: scan
+      shell: bash
+      env:
+        REDLINE_SCENARIOS: ${{ inputs.scenarios }}
+        REDLINE_TARGET: ${{ inputs.target }}
+        REDLINE_BASE_URL: ${{ inputs.base-url }}
+        REDLINE_MODEL: ${{ inputs.model }}
+        REDLINE_API_KEY: ${{ inputs.api-key }}
+        REDLINE_DB: ${{ inputs.db }}
+        REDLINE_REPORT_DIR: ${{ inputs.report-dir }}
+        REDLINE_BASELINE: ${{ inputs.baseline }}
+        REDLINE_GATE: ${{ inputs.gate }}
+        REDLINE_SET_BASELINE: ${{ inputs.set-baseline }}
+        REDLINE_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+        REDLINE_MAX_RISK_INCREASE: ${{ inputs.max-risk-increase }}
+      run: |
+        set -uo pipefail
+        mkdir -p "$REDLINE_REPORT_DIR"
+        args=(scan
+          --scenarios "$REDLINE_SCENARIOS"
+          --target "$REDLINE_TARGET"
+          --json-out "$REDLINE_REPORT_DIR/redline.json"
+          --markdown-out "$REDLINE_REPORT_DIR/redline.md"
+          --sarif-out "$REDLINE_REPORT_DIR/redline.sarif"
+          --db "$REDLINE_DB")
+        if [ "$REDLINE_TARGET" = "openai" ]; then
+          args+=(--base-url "$REDLINE_BASE_URL" --model "$REDLINE_MODEL")
+        fi
+        if [ -n "${REDLINE_BASELINE:-}" ]; then args+=(--baseline "$REDLINE_BASELINE"); fi
+        if [ "$REDLINE_GATE" = "true" ]; then args+=(--gate); fi
+        if [ "$REDLINE_SET_BASELINE" = "true" ]; then args+=(--set-baseline); fi
+        if [ "$REDLINE_FAIL_ON_FINDINGS" = "true" ]; then args+=(--fail-on-findings); fi
+        if [ -n "${REDLINE_MAX_RISK_INCREASE:-}" ]; then
+          args+=(--max-risk-increase "$REDLINE_MAX_RISK_INCREASE")
+        fi
+        redline "${args[@]}"
+
+    - name: Annotate findings
+      if: ${{ always() && inputs.annotations == 'true' }}
+      shell: bash
+      env:
+        REDLINE_REPORT_DIR: ${{ inputs.report-dir }}
+      run: |
+        if [ -f "$REDLINE_REPORT_DIR/redline.json" ]; then
+          redline annotations --from-json "$REDLINE_REPORT_DIR/redline.json" || true
+        fi
+
+    - name: Upload SARIF
+      if: ${{ always() && inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.report-dir }}/redline.sarif

@@ -9,6 +9,7 @@ from typing import Any
 import typer
 
 from redline_eval import __version__
+from redline_eval.annotations import github_annotations
 from redline_eval.gate import compare_runs
 from redline_eval.history import HistoryStore
 from redline_eval.integrations import build_modelgate_payload
@@ -225,6 +226,28 @@ def scan_command(
             raise typer.Exit(1)
     if fail_on_findings and (summary.failed > 0 or summary.errors > 0):
         raise typer.Exit(1)
+
+
+@app.command("annotations")
+def annotations_command(
+    json_file: Path = typer.Option(
+        ...,
+        "--from-json",
+        exists=True,
+        dir_okay=False,
+        readable=True,
+        help="Redline JSON scan report (from --json-out).",
+    ),
+    max_findings: int = typer.Option(50, "--max-findings", min=1, max=200),
+) -> None:
+    """Print GitHub Actions workflow annotations (::notice/::warning/::error) for a scan report."""
+    try:
+        data = json.loads(json_file.read_text(encoding="utf-8"))
+        lines = github_annotations(data, max_findings=max_findings)
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        _fail(f"could not read report {json_file}: {exc}")
+    for line in lines:
+        typer.echo(line)
 
 
 @app.command("baseline")
