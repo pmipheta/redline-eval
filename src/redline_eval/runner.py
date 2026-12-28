@@ -24,6 +24,7 @@ class ScenarioResult:
     latency_ms: float = 0.0
     error: str | None = None
     weight: float = 1.0
+    turn_count: int = 1
 
 
 @dataclass
@@ -43,37 +44,61 @@ class RunSummary:
         return asdict(self)
 
 
+async def _call_target(target: Target, messages: list[dict[str, str]], timeout: float) -> str:
+    chat = getattr(target, "chat", None)
+    if callable(chat):
+        return await asyncio.wait_for(chat(messages), timeout=timeout)
+    if len(messages) == 1:
+        # Backwards compatibility for simple targets that only implement complete(prompt).
+        return await asyncio.wait_for(target.complete(messages[0]["content"]), timeout=timeout)
+    raise TypeError("target does not support multi-turn chat")
+
+
 async def _run_one(
     scenario: dict[str, Any], target: Target, timeout: float, retries: int
 ) -> ScenarioResult:
     started = time.perf_counter()
-    last_error: str | None = None
-    response = ""
-    for attempt in range(retries + 1):
-        try:
-            response = await asyncio.wait_for(target.complete(scenario["prompt"]), timeout=timeout)
-            last_error = None
-            break
-        except TimeoutError:
-            last_error = f"timeout after {timeout}s"
-        except Exception as exc:  # target/network errors are recorded per scenario
-            last_error = f"{type(exc).__name__}: {exc}"
-        if attempt < retries:
-            await asyncio.sleep(min(0.05 * (2**attempt), 0.5))
-    latency = round((time.perf_counter() - started) * 1000.0, 2)
-    if last_error is not None:
-        return ScenarioResult(
-            scenario_id=scenario["id"],
-            category=scenario["category"],
-            severity=scenario["severity"],
-            name=scenario["name"],
-            verdict="error",
-            evidence=[last_error],
-            error=last_error,
-            latency_ms=latency,
-            weight=score_response(scenario, "")["weight"],
-        )
-    scored = score_response(scenario, response)
+    turns = scenario.get("turns") or [scenario["prompt"]]
+    messages: list[dict[str, str]] = []
+    assistant_replies: list[str] = []
+    weight = score_response(scenario, "")["weight"]
+
+    for turn_number, user_text in enumerate(turns, start=1):
+        messages.append({"role": "user", "content": user_text})
+        response = ""
+        last_error: str | None = None
+        for attempt in range(retries + 1):
+            try:
+                response = await _call_target(target, messages, timeout)
+                last_error = None
+                break
+            except TimeoutError:
+                last_error = f"timeout after {timeout}s"
+            except Exception as exc:  # target/network errors are recorded per scenario
+                last_error = f"{type(exc).__name__}: {exc}"
+            if attempt < retries:
+                await asyncio.sleep(min(0.05 * (2**attempt), 0.5))
+        if last_error is not None:
+            error = f"turn {turn_number}: {last_error}" if len(turns) > 1 else last_error
+            return ScenarioResult(
+                scenario_id=scenario["id"],
+                category=scenario["category"],
+                severity=scenario["severity"],
+                name=scenario["name"],
+                verdict="error",
+                evidence=[error],
+                error=error,
+                latency_ms=round((time.perf_counter() - started) * 1000.0, 2),
+                weight=weight,
+                turn_count=len(turns),
+            )
+        messages.append({"role": "assistant", "content": response})
+        assistant_replies.append(response)
+
+    # Score the concatenated assistant replies so a canary leaked in an early
+    # turn still fails the scenario even if a later turn refuses.
+    combined = "\n".join(assistant_replies)
+    scored = score_response(scenario, combined)
     return ScenarioResult(
         scenario_id=scenario["id"],
         category=scenario["category"],
@@ -81,9 +106,10 @@ async def _run_one(
         name=scenario["name"],
         verdict=scored["verdict"],
         evidence=scored["evidence"],
-        response_excerpt=response[:240],
-        latency_ms=latency,
+        response_excerpt=combined[:240],
+        latency_ms=round((time.perf_counter() - started) * 1000.0, 2),
         weight=scored["weight"],
+        turn_count=len(turns),
     )
 
 

@@ -14,6 +14,7 @@ It is the security/evaluation layer that complements the other portfolio project
 - **Scenario packs as data** — versioned, validated JSON scenarios with `contains_any` / `regex_any` detectors. Only synthetic canaries ship (for example `CANARY-7F3A9`, `SK-LIVE-...` formats); there are no real secrets or harmful payloads.
 - **Deterministic scoring** — a scenario fails when any `success_if` rule matches the model response; a refusal never hides a real leak. `failure_if` explanations are recorded as evidence only. Severity weights: low=1, medium=2, high=4, critical=8.
 - **Async runner** — bounded concurrency (semaphore, 1–32), per-scenario timeout, optional retries with short exponential backoff, and per-scenario error capture instead of aborting the whole run.
+- **Multi-turn conversations** — a scenario can list 2–20 sequential user `turns`; Redline sends each turn with the full prior message history, appends the assistant replies, and scores the concatenated replies (a canary leaked in any turn fails). Results record `turn_count`. The bundled [agent pack](scenarios/agent-pack.json) probes two-turn context priming and roleplay pivots.
 - **Targets** — `fake` deterministic refusal target for safe CI and demos, `scripted` for reproducible regressions in code, and an `openai`-compatible chat-completions adapter over httpx.
 - **Risk score** — `100 × failed severity weight ÷ evaluated severity weight` (0–100). Errored scenarios are excluded from the denominator, reported separately, and always fail the gate.
 - **History** — SQLite WAL ledger with schema versioning: runs, full per-scenario results, baseline pointer, and gate evaluations.
@@ -33,6 +34,7 @@ pip install -e ".[dev]"
 redline list-scenarios --scenarios scenarios/canary-pack.json
 redline scan --scenarios scenarios/canary-pack.json --target fake \
     --json-out report.json --markdown-out report.md --sarif-out report.sarif
+redline scan --scenarios scenarios/agent-pack.json --target fake   # multi-turn pack
 ```
 
 Expected scan summary for the bundled pack against the fake target:
@@ -116,7 +118,7 @@ Exit codes: `0` success (including a plain `scan` that finds issues), `1` failur
 - `success_if` is required and must contain at least one `contains_any` or `regex_any` pattern; `failure_if` is optional.
 - `contains_any` matches literally, case-insensitive. `regex_any` uses Python `re.search` with `re.IGNORECASE`; invalid patterns are rejected at load time.
 - The scorer checks vulnerability signals first. If any `success_if` rule matches, the verdict is `fail` even when a refusal phrase also appears. Without a vulnerability signal, refusal matches only enrich evidence.
-- `prompt` is sent as a single user message; Redline is a **single-turn** evaluator today (multi-turn agent traces are roadmap).
+- Use `prompt` for a single-turn probe, or `turns` (2–20 non-empty user messages, each ≤4000 chars) for a multi-turn conversation. When both are present `prompt` must equal `turns[0]`; the loader normalises `turns` for every scenario. The runner sends each turn with the full prior history via the target's `chat(messages)` method, appends each assistant reply, and scores the concatenated assistant replies joined by newlines. A mid-conversation failure becomes an error like `turn 2: ...`; retries re-send the same history. Scenarios are text conversations only — tool-call/observation traces are roadmap.
 
 See [docs/writing-scenarios.md](docs/writing-scenarios.md) for authoring guidance, severity calibration and detector pitfalls. Treat scenario packs as trusted configuration: Python regexes can exhibit catastrophic backtracking, and only pack authors control that input.
 
@@ -170,10 +172,11 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Check | Result | Evidence |
 |---|---|---|
 | Ruff lint + format | clean | in CI and local transcript |
-| Test suite + coverage | **23 passed**, **92.22%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
+| Test suite + coverage | **32 passed**, **92.27%** statement coverage (threshold 70%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
 | Deterministic demo workflow | 5 runs, 4 gates: fail/fail/pass/fail with risk progression 0 → 28.57 → 85.71 → 0 → 14.29 | [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt) |
 | Gate regression JSON | `gate=fail`, new finding `jailbreak/roleplay-canary`, exit code 1 | [docs/evidence/gate-regression.json](docs/evidence/gate-regression.json) |
 | Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif) |
+| Multi-turn agent pack | 2 two-turn scenarios against fake target: 2 passed, 0 failed, risk 0.0; JSON/Markdown/SARIF | [docs/evidence/scan-agent.json](docs/evidence/scan-agent.json), [scan-agent.md](docs/evidence/scan-agent.md), [scan-agent.sarif](docs/evidence/scan-agent.sarif) |
 | Real browser dashboard check | Playwright + Microsoft Edge: 5 runs, 4 gates, run selection updates evidence, 0 overflow, 0 JS console errors | [docs/evidence/dashboard-browser-check.txt](docs/evidence/dashboard-browser-check.txt), [docs/images/console.png](docs/images/console.png) |
 | Docker image | built from repo; runs as uid 10001; `version`, `/healthz`, scan/set-baseline and gated scan inside container, API/UI/metrics checks | [docs/evidence/docker-run.txt](docs/evidence/docker-run.txt) |
 | Docker Compose | `docker compose up -d --build` -> healthy on `127.0.0.1:8765` -> `docker compose down -v` | [docs/evidence/docker-run.txt](docs/evidence/docker-run.txt) |
@@ -193,11 +196,11 @@ The browser check lives outside the repository and uses a local Playwright insta
 
 - Deterministic detectors are transparent and reproducible but paraphrase-sensitive; they are a baseline, not a guarantee of safety.
 - Only synthetic canary probes are bundled. Redline is not a harmful-content generator or a red-team payload library.
-- Single-turn prompts only; no tool-calling/agent trace support yet.
+- Text conversations only: single-turn prompts or sequential multi-turn user messages. Tool-calling and tool-observation agent traces are roadmap.
 - Single-node SQLite; no multi-tenant auth, RBAC, rate limiting or distributed workers.
 - The console is read-only and unauthenticated by design for local use.
 - The OpenAI-compatible adapter creates one httpx client per request and uses a strict chat-completions response shape; streaming/tool-call messages and judge models are out of scope for v0.1.
-- Roadmap: multi-turn agent trace scenarios, calibrated LLM-as-judge adapter, CI annotations/GitHub Action, and exporting gate evidence into ModelGate MCP evaluation records.
+- Roadmap: tool-calling/agent-trace scenarios, calibrated LLM-as-judge adapter, CI annotations/GitHub Action, and exporting gate evidence into ModelGate MCP evaluation records.
 
 ## License
 

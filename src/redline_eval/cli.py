@@ -100,7 +100,13 @@ def list_scenarios(
     """List scenarios in a pack."""
     items = _scenarios(scenarios)
     payload = [
-        {"id": s["id"], "category": s["category"], "severity": s["severity"], "name": s["name"]}
+        {
+            "id": s["id"],
+            "category": s["category"],
+            "severity": s["severity"],
+            "name": s["name"],
+            "turns": len(s.get("turns", [])),
+        }
         for s in items
     ]
     typer.echo(json.dumps(payload, indent=2))

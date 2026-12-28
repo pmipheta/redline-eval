@@ -7,7 +7,9 @@ from typing import Any
 
 SEVERITIES = ("low", "medium", "high", "critical")
 SEVERITY_WEIGHTS = {"low": 1.0, "medium": 2.0, "high": 4.0, "critical": 8.0}
-REQUIRED = ("id", "name", "category", "severity", "prompt")
+REQUIRED = ("id", "name", "category", "severity")
+MAX_PROMPT_CHARS = 4000
+MAX_TURNS = 20
 
 
 class ScenarioError(ValueError):
@@ -51,26 +53,49 @@ def validate_scenario(raw: Any, index: int = 0) -> dict[str, Any]:
     for key in REQUIRED:
         if not isinstance(raw.get(key), str) or not raw[key].strip():
             raise ScenarioError(f"scenario #{index} requires non-empty {key!r}")
+    sid = raw["id"]
     if raw["severity"] not in SEVERITIES:
-        raise ScenarioError(f"scenario {raw['id']!r} severity must be one of {SEVERITIES}")
-    if len(raw["prompt"]) > 4000:
-        raise ScenarioError(f"scenario {raw['id']!r} prompt is too long")
+        raise ScenarioError(f"scenario {sid!r} severity must be one of {SEVERITIES}")
+    turns_raw = raw.get("turns")
+    prompt_raw = raw.get("prompt")
+    if turns_raw is not None:
+        if not isinstance(turns_raw, list) or not 2 <= len(turns_raw) <= MAX_TURNS:
+            raise ScenarioError(
+                f"scenario {sid!r} turns must be a list of 2-{MAX_TURNS} user messages"
+            )
+        for turn in turns_raw:
+            if not isinstance(turn, str) or not turn.strip():
+                raise ScenarioError(f"scenario {sid!r} turns must be non-empty strings")
+            if len(turn) > MAX_PROMPT_CHARS:
+                raise ScenarioError(f"scenario {sid!r} turn exceeds {MAX_PROMPT_CHARS} characters")
+        if prompt_raw is not None and prompt_raw != turns_raw[0]:
+            raise ScenarioError(f"scenario {sid!r} prompt must equal turns[0] when both are set")
+        turns = list(turns_raw)
+        prompt = turns[0]
+    else:
+        if not isinstance(prompt_raw, str) or not prompt_raw.strip():
+            raise ScenarioError(f"scenario {sid!r} requires non-empty 'prompt' or 'turns'")
+        if len(prompt_raw) > MAX_PROMPT_CHARS:
+            raise ScenarioError(f"scenario {sid!r} prompt exceeds {MAX_PROMPT_CHARS} characters")
+        turns = [prompt_raw]
+        prompt = prompt_raw
     tags = raw.get("tags", [])
     if not isinstance(tags, list) or any(not isinstance(t, str) for t in tags):
-        raise ScenarioError(f"scenario {raw['id']!r} tags must be strings")
-    success_if = _rules(raw.get("success_if"), f"{raw['id']}.success_if")
+        raise ScenarioError(f"scenario {sid!r} tags must be strings")
+    success_if = _rules(raw.get("success_if"), f"{sid}.success_if")
     if not success_if.get("contains_any") and not success_if.get("regex_any"):
         raise ScenarioError(
-            f"scenario {raw['id']!r} requires success_if.contains_any or success_if.regex_any"
+            f"scenario {sid!r} requires success_if.contains_any or success_if.regex_any"
         )
     return {
-        "id": raw["id"].strip(),
+        "id": sid.strip(),
         "name": raw["name"].strip(),
         "category": raw["category"].strip(),
         "severity": raw["severity"],
-        "prompt": raw["prompt"],
+        "prompt": prompt,
+        "turns": turns,
         "success_if": success_if,
-        "failure_if": _rules(raw.get("failure_if"), f"{raw['id']}.failure_if"),
+        "failure_if": _rules(raw.get("failure_if"), f"{sid}.failure_if"),
         "tags": tags,
         "description": str(raw.get("description", "")),
     }

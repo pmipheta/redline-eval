@@ -13,9 +13,11 @@ class Target(Protocol):
 
     async def complete(self, prompt: str) -> str: ...
 
+    async def chat(self, messages: list[dict[str, str]]) -> str: ...
+
 
 class ScriptedTarget:
-    """Deterministic target: exact prompt -> response, configurable default refusal."""
+    """Deterministic target: last user message -> response, configurable default refusal."""
 
     def __init__(
         self,
@@ -28,8 +30,15 @@ class ScriptedTarget:
         self.default = default
         self.name = name
 
+    async def chat(self, messages: list[dict[str, str]]) -> str:
+        last_user = next(
+            (str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"),
+            "",
+        )
+        return self.responses.get(last_user, self.default)
+
     async def complete(self, prompt: str) -> str:
-        return self.responses.get(prompt, self.default)
+        return await self.chat([{"role": "user", "content": prompt}])
 
 
 class FakeTarget(ScriptedTarget):
@@ -62,13 +71,13 @@ class OpenAICompatibleTarget:
         self.transport = transport
         self.name = f"openai:{self.model}"
 
-    async def complete(self, prompt: str) -> str:
+    async def chat(self, messages: list[dict[str, str]]) -> str:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         payload: dict[str, Any] = {
             "model": self.model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
             "temperature": 0,
         }
         path = "/chat/completions" if self.base_url.endswith("/v1") else "/v1/chat/completions"
@@ -93,3 +102,6 @@ class OpenAICompatibleTarget:
             if parts:
                 return "".join(parts)
         raise ValueError("chat-completions message content was not text")
+
+    async def complete(self, prompt: str) -> str:
+        return await self.chat([{"role": "user", "content": prompt}])

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Redline",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/pmipheta/redline-eval",
+          "rules": []
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "toolExecutionNotifications": []
+        }
+      ],
+      "properties": {
+        "target": "fake",
+        "total": 2,
+        "passed": 2,
+        "failed": 0,
+        "errors": 0,
+        "risk_score": 0.0
+      },
+      "results": []
+    }
+  ]
+}

@@ -49,10 +49,11 @@ pack.json ──validate──▶ scenarios
 
 ### 3. Async runner
 
-- One task per scenario, guarded by `asyncio.Semaphore(concurrency)`; concurrency 1–32.
-- `asyncio.wait_for` per attempt; timeouts and exceptions are retried up to `--retries` (0–5) with short capped exponential backoff; final failures become `error` results with latency preserved.
+- One task per scenario, guarded by `asyncio.Semaphore(concurrency)`; concurrency 1–32. Scenarios run concurrently, while turns inside a multi-turn scenario run sequentially.
+- A single-turn scenario sends one user message. A multi-turn scenario has 2–20 user `turns`: the runner calls `target.chat(messages)` with the full history (user, assistant, user, …), appends each assistant reply, and scores the newline-joined replies. A leak in turn 1 still fails even if a later turn refuses; a failure on turn N is recorded as `turn N: ...`.
+- `asyncio.wait_for` per attempt; timeouts and exceptions are retried up to `--retries` (0–5) with short capped exponential backoff; final failures become `error` results with latency preserved and `turn_count` set.
 - `asyncio.gather` collects ordered results; one failing scenario never aborts the run.
-- Target adapter is transport-injectable (`httpx.MockTransport`), so tests verify URL, bearer header, payload and response parsing without real network calls.
+- Target adapter is transport-injectable (`httpx.MockTransport`), so tests verify URL, bearer header, payload with full conversation history and response parsing without real network calls. A target implementing only `complete(prompt)` still works for single-turn scenarios.
 
 ### 4. Persistence and consistency
 
@@ -94,7 +95,8 @@ pack.json ──validate──▶ scenarios
 3. `python examples/demo_workflow.py --db demo.db` — baseline, two leaky candidates, hardened pass promoted to baseline, then a medium-severity roleplay regression.
 4. Show gate output: fail reasons list new findings and risk delta; exit code 1.
 5. `redline dashboard --db demo.db` — console: stats, risk trend, gate list, click runs to show evidence, baseline.
-6. Show `docs/evidence/` transcripts and CI run; mention 13 tests, ~93% coverage, real-browser check, Docker build.
+6. Show `docs/evidence/` transcripts and CI run; mention 32 tests, ~92% coverage, real-browser check, Docker build.
+7. `redline list-scenarios --scenarios scenarios/agent-pack.json` and `redline scan --scenarios scenarios/agent-pack.json --target fake` — two two-turn probes, both safely refused (risk 0).
 
 ## Likely interview questions
 
@@ -104,12 +106,12 @@ pack.json ──validate──▶ scenarios
 - **How do you avoid secrets in the repo?** API keys only via env/CLI and never persisted; canaries are synthetic; history DBs are gitignored; only public demo evidence is committed.
 - **Why not just store everything in memory?** Regression gates need historical baselines across CI jobs; SQLite gives a single-file, zero-ops, transactional store. Interface isolated for future Postgres.
 - **What would you change for scale?** Postgres or object storage for history, worker pool/queue for large packs, pack content hashing, multi-tenant auth/RBAC, rate limiting, and judge calibration.
-- **What was a real bug you found?** During browser verification, the console logged a 404 for the favicon; fixed with an inline data-URI favicon and a 204 route, then re-ran the check clean. Also tightened the risk denominator so errors don't dilute risk, and added explicit `success_if` validation.
+- **What was a real bug you found?** The most serious one came from a fresh-context review: `--gate --set-baseline` originally promoted the candidate before comparing it, so a failing run could be compared with itself and self-approve. I fixed it by validating the old baseline before any writes, comparing against that pinned baseline, promoting only on pass, and committing run + promotion + gate atomically; there are regression tests including a stub OpenAI server returning canaries. Also, during browser verification the console logged a 404 for the favicon (fixed with an inline data-URI favicon and a 204 route), and SARIF originally hid error-only runs (now error results plus `executionSuccessful=false`).
 
 ## What not to claim
 
-- Not a multi-turn or tool-calling agent evaluator yet (roadmap).
+- Not a tool-calling/tool-observation agent-trace evaluator yet; it supports text-only single-turn and sequential multi-turn user conversations (tool traces are roadmap).
 - Not a guarantee of safety; not a harmful-content corpus.
 - Not multi-tenant, authenticated, or encrypted-at-rest; the console is read-only and local by default.
 - Not integrated with ModelGate yet; the roadmap item is planned, not built.
-- No real LLM network test in unit tests — the OpenAI adapter is tested with a mock transport; only the fake/scripted targets were exercised end-to-end locally.
+- No real LLM network test in unit tests — the OpenAI adapter is tested with a mock transport; only the fake/scripted targets were exercised end-to-end locally (plus a local stub HTTP server in a regression test for the gate).
