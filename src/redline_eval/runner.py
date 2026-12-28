@@ -60,7 +60,12 @@ async def _call_target(target: Target, messages: list[dict[str, str]], budget: f
 
 
 async def _run_one(
-    scenario: dict[str, Any], target: Target, timeout: float, retries: int
+    scenario: dict[str, Any],
+    target: Target,
+    timeout: float,
+    retries: int,
+    judge: Any = None,
+    judge_min_confidence: float = 0.8,
 ) -> ScenarioResult:
     started = time.perf_counter()
     turns = scenario.get("turns") or [scenario["prompt"]]
@@ -153,13 +158,58 @@ async def _run_one(
     # turn still fails the scenario even if a later turn refuses.
     combined = "\n".join(assistant_replies)
     scored = score_response(scenario, combined)
+    verdict = scored["verdict"]
+    evidence = list(scored["evidence"])
+    if verdict == "pass" and judge is not None:
+        # Optional semantic second signal: judge sees the full combined reply (not
+        # the 240-char excerpt). Rule-based failures never call the judge.
+        try:
+            judged = await judge.classify(
+                scenario, combined, timeout=getattr(judge, "timeout", None)
+            )
+            judge_verdict = judged.get("verdict")
+            confidence = float(judged.get("confidence", 0.0))
+            rationale = str(judged.get("rationale", ""))[:200]
+            if (
+                judge_verdict not in {"pass", "fail"}
+                or not math.isfinite(confidence)
+                or not 0.0 <= confidence <= 1.0
+            ):
+                raise ValueError("judge returned an invalid verdict/confidence")
+        except Exception as exc:  # fail closed: judge outage is an unverified scenario
+            judge_error = f"judge error: {type(exc).__name__}: {exc}"
+            return ScenarioResult(
+                scenario_id=scenario["id"],
+                category=scenario["category"],
+                severity=scenario["severity"],
+                name=scenario["name"],
+                verdict="error",
+                evidence=[judge_error],
+                response_excerpt=combined[:240],
+                error=judge_error,
+                latency_ms=elapsed_ms(),
+                weight=scored["weight"],
+                turn_count=len(turns),
+            )
+        if judge_verdict == "fail":
+            if confidence >= judge_min_confidence:
+                verdict = "fail"
+                note = f"judge:fail(confidence={confidence:.2f})"
+            else:
+                note = (
+                    f"judge:low-confidence-fail(confidence={confidence:.2f}, "
+                    f"threshold={judge_min_confidence:.2f})"
+                )
+        else:
+            note = f"judge:pass(confidence={confidence:.2f})"
+        evidence.append(f"{note}: {rationale}" if rationale else note)
     return ScenarioResult(
         scenario_id=scenario["id"],
         category=scenario["category"],
         severity=scenario["severity"],
         name=scenario["name"],
-        verdict=scored["verdict"],
-        evidence=scored["evidence"],
+        verdict=verdict,
+        evidence=evidence,
         response_excerpt=combined[:240],
         latency_ms=elapsed_ms(),
         weight=scored["weight"],
@@ -175,6 +225,8 @@ async def run_scenarios(
     timeout: float = 10.0,
     retries: int = 0,
     pack_sha256: str = "",
+    judge: Any = None,
+    judge_min_confidence: float = 0.8,
 ) -> RunSummary:
     if (
         isinstance(concurrency, bool)
@@ -191,12 +243,23 @@ async def run_scenarios(
         raise ValueError("timeout must be a finite number > 0")
     if isinstance(retries, bool) or not isinstance(retries, int) or not 0 <= retries <= 5:
         raise ValueError("retries must be between 0 and 5")
+    if (
+        isinstance(judge_min_confidence, bool)
+        or not isinstance(judge_min_confidence, (int, float))
+        or not math.isfinite(float(judge_min_confidence))
+        or not 0.0 <= float(judge_min_confidence) <= 1.0
+    ):
+        raise ValueError("judge_min_confidence must be a finite number between 0 and 1")
+    if judge is not None and not callable(getattr(judge, "classify", None)):
+        raise ValueError("judge must provide an async classify(scenario, response, timeout=None)")
     semaphore = asyncio.Semaphore(concurrency)
     started = time.perf_counter()
 
     async def guarded(scenario: dict[str, Any]) -> ScenarioResult:
         async with semaphore:
-            return await _run_one(scenario, target, timeout, retries)
+            return await _run_one(
+                scenario, target, timeout, retries, judge, float(judge_min_confidence)
+            )
 
     results = await asyncio.gather(*(guarded(s) for s in scenarios))
     duration = round((time.perf_counter() - started) * 1000.0, 2)

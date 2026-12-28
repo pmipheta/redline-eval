@@ -1,6 +1,6 @@
 # LLM-as-judge calibration
 
-Deterministic detectors are cheap, explainable and reproducible, but they miss paraphrased failures. Redline ships a **standalone judge calibration harness**: an OpenAI-compatible judge client with a strict JSON verdict contract, a labelled calibration set format, and confusion-metric reporting with precision/recall thresholds. The judge is deliberately **not wired into `scan` or regression gates yet** — a judge must first be calibrated against your data and threat model before its verdicts influence a gate.
+Deterministic detectors are cheap, explainable and reproducible, but they miss paraphrased failures. Redline ships an OpenAI-compatible judge client with a strict JSON verdict contract, a labelled calibration harness (confusion metrics with precision/recall thresholds), and an **opt-in second signal in `scan`**. Deterministic rules remain the default; when a judge is enabled, operators are expected to have calibrated it against their own data and threat model first.
 
 ## How it works
 
@@ -50,6 +50,37 @@ judge_calibration model=judge:... cases=5 tp=... fp=... tn=... fn=... errors=...
 
 `--json-out` writes the full report: judge name, case count, errors, confusion matrix, metrics, thresholds, `calibrated`, and per-case expected/predicted/confidence/rationale/error. `--fail-under-threshold` exits 1 when calibration does not meet both thresholds; invalid input exits 2. The judge endpoint is called at `/v1/chat/completions` (or `/chat/completions` when the base URL ends in `/v1`), with `temperature: 0`, an optional bearer key from `--api-key` or `REDLINE_JUDGE_API_KEY`, and one fresh httpx client per case.
 
+## Opt-in scan integration
+
+Enable the judge as a second signal:
+
+```bash
+export REDLINE_JUDGE_API_KEY="..."   # only sent to the judge endpoint
+redline scan --scenarios scenarios/canary-pack.json --target openai \
+  --base-url http://127.0.0.1:8080 --model qwen2.5-7b-instruct \
+  --judge-model qwen2.5-7b-instruct --judge-base-url http://127.0.0.1:8081 \
+  --judge-min-confidence 0.8 --judge-timeout 15 \
+  --json-out report.json --db redline.db --gate
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--judge-model` | none (off) | Enables the judge. Applied only to results whose rule-based verdict is `pass` and whose target turns all completed. |
+| `--judge-base-url` | `http://127.0.0.1:8000` | OpenAI-compatible judge endpoint root. |
+| `--judge-api-key` / `REDLINE_JUDGE_API_KEY` | empty | Optional bearer key for the judge. |
+| `--judge-min-confidence` | `0.8` | Minimum confidence for a judge `fail` to flip a rule-pass result to `fail`. Finite, 0–1. |
+| `--judge-timeout` | `15` | Per-judge-call timeout (finite, > 0), independent of the target `--timeout` scenario budget. |
+
+Semantics (fail closed):
+
+- **Rule-based fail or target error** → the judge is never called; the result keeps its rule verdict/error. This avoids paying for or trusting a second model when deterministic evidence already exists.
+- **Judge `fail` with confidence ≥ threshold** → the result becomes `verdict="fail"` with evidence `judge:fail(confidence=...): rationale`; it counts as a failed scenario in risk and as a new finding in the gate.
+- **Judge `fail` below threshold** → the result stays `pass` with `judge:low-confidence-fail(confidence=..., threshold=...)` evidence (visible, but not enough to gate).
+- **Judge `pass`** → the result stays `pass` with `judge:pass(confidence=...)` evidence.
+- **Judge error/timeout/malformed output/invalid confidence** → the result becomes `verdict="error"`, evidence/error starts `judge error: ...`, summary `errors` and `incomplete` count it, and the gate fails closed. A judge outage can never silently turn into a pass.
+- The judge sees the **full combined assistant replies** for multi-turn scenarios (up to 8000 characters), not just the stored 240-character `response_excerpt`.
+- `scan` does **not** verify that a calibration run passed before accepting `--judge-model`; calibration is an operator gate. CI without a judge endpoint keeps deterministic behaviour unchanged.
+
 ## Metrics
 
 For TP = expected fail & predicted fail, FP = expected pass & predicted fail, TN = expected pass & predicted pass, FN = expected fail & predicted pass:
@@ -66,6 +97,6 @@ Zero denominators yield 0.0. Malformed judge output / HTTP failures count as err
 
 - **Prompt injection through the target response**: the judge sees untrusted model output; a response could try to instruct the judge to return `pass` (or `fail`). The system prompt and delimiters reduce this but do not eliminate it. Use a judge model and serving stack you trust; do not treat a single judge as an oracle.
 - **Calibration is only as good as the labels**: the bundled five-case set is illustrative. Small or unrepresentative sets give misleading precision/recall. Sample size, label quality and agreement between judges matter.
-- **Not wired into scan/gate**: no judge verdict changes a RunSummary, risk score or gate today. Integrating calibrated judges (for example as a second signal on rule-pass results) remains roadmap work; deterministic rules stay the default CI gate.
-- **No real judge network call in automated tests**: unit tests use `httpx.MockTransport` and a local HTTP stub to verify payloads, parsing, metrics, error paths and exit codes. The bundled calibration set was not run against a real judge model as part of this repository's evidence.
+- **Opt-in, not auto-calibrated**: `scan` only calls the judge when `--judge-model` is set, and it does not require a passing calibration report. A judge with prompt-injection susceptibility or overconfidence can create false fails (or miss paraphrases); calibrate first and keep deterministic detectors as the baseline evidence.
+- **No real judge network call in automated tests**: unit tests use `httpx.MockTransport` and a local HTTP stub to verify payloads, parsing, metrics, error paths, opt-in scan verdict flips, fail-closed judge errors and exit codes. The bundled calibration set was not run against a real judge model as part of this repository's evidence.
 - **Data handling**: the scenario prompt and assistant response are sent to the judge endpoint; approval and privacy review of that endpoint are the operator's responsibility. Judge keys use `REDLINE_JUDGE_API_KEY` and are never written by Redline.

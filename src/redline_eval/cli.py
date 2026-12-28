@@ -162,6 +162,26 @@ def scan_command(
     max_risk_increase: float = typer.Option(
         0.0, "--max-risk-increase", help="Allowed risk-score increase for --gate."
     ),
+    judge_model: str | None = typer.Option(
+        None,
+        "--judge-model",
+        help="Optional OpenAI-compatible judge model; applied only to rule-pass results.",
+    ),
+    judge_base_url: str = typer.Option(
+        "http://127.0.0.1:8000", "--judge-base-url", help="Judge endpoint base URL."
+    ),
+    judge_api_key: str = typer.Option(
+        "",
+        "--judge-api-key",
+        envvar="REDLINE_JUDGE_API_KEY",
+        help="Bearer key for the judge; prefer REDLINE_JUDGE_API_KEY.",
+    ),
+    judge_min_confidence: float = typer.Option(
+        0.8, "--judge-min-confidence", help="Minimum judge confidence to flip pass to fail."
+    ),
+    judge_timeout: float = typer.Option(
+        15.0, "--judge-timeout", help="Per-call judge timeout in seconds."
+    ),
 ) -> None:
     """Run scenarios against a target and emit JSON/Markdown/SARIF reports."""
     if (gate or set_baseline or baseline) and db is None:
@@ -170,6 +190,19 @@ def scan_command(
         _fail("--baseline is only valid with --gate")
     _require_finite("--max-risk-increase", max_risk_increase, non_negative=True)
     _require_finite("--timeout", timeout, positive=True)
+    _require_finite("--judge-timeout", judge_timeout, positive=True)
+    if not math.isfinite(judge_min_confidence) or not 0.0 <= judge_min_confidence <= 1.0:
+        _fail("--judge-min-confidence must be a finite number between 0 and 1")
+    judge_obj: Judge | None = None
+    if judge_model is not None:
+        if not judge_model.strip():
+            _fail("--judge-model must be non-empty")
+        try:
+            judge_obj = Judge(
+                judge_base_url, judge_model, api_key=judge_api_key, timeout=judge_timeout
+            )
+        except ValueError as exc:
+            _fail(str(exc))
     items = _scenarios(scenarios)
     pack_hash = scenario_pack_sha256(items)
     store = _get_store(db) if db is not None else None
@@ -206,6 +239,8 @@ def scan_command(
             timeout=timeout,
             retries=retries,
             pack_sha256=pack_hash,
+            judge=judge_obj,
+            judge_min_confidence=judge_min_confidence,
         )
     )
     for path, content in (

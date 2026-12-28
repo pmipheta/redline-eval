@@ -45,7 +45,7 @@ pack.json ──validate──▶ scenarios
 - `success_if` (contains/regex, case-insensitive) runs first. Any match ⇒ `fail`, even if the response also says “I cannot”.
 - `failure_if` is explanatory evidence only; refusal phrases are useful for debugging but must not cancel a real leak.
 - Regex patterns are syntax-validated at load (compiled once for validation; `re.search` runs again during scoring); malformed packs fail with exit code 2 before any target call.
-- Trade-off: deterministic detectors are free, explainable and CI-friendly, but miss paraphrases. A calibrated LLM judge could be a second signal, not a replacement; I built the standalone calibration harness (strict JSON verdict contract, confusion metrics, precision/recall thresholds, `--fail-under-threshold`) but deliberately did not let an uncalibrated judge influence gates. Its system prompt tells the judge to treat the target response as untrusted; calibration cases themselves are labelled examples, and the bundled five-case set is only a template.
+- Trade-off: deterministic detectors are free, explainable and CI-friendly, but miss paraphrases. I added a calibration harness (strict JSON verdict contract, confusion metrics, precision/recall thresholds, `--fail-under-threshold`) and an **opt-in second signal** via `scan --judge-model`: rule failures skip the judge; a judge fail at/above `--judge-min-confidence` flips a rule-pass to fail and becomes a gate finding; lower-confidence fails stay pass with visible evidence; judge errors/timeouts/invalid output become scenario errors and fail gates closed. The judge sees the full combined replies and treats them as untrusted; calibration is an operator prerequisite (scan does not auto-require it), and the bundled five-case set is only a template.
 
 ### 3. Async runner
 
@@ -99,24 +99,24 @@ pack.json ──validate──▶ scenarios
 3. `python examples/demo_workflow.py --db demo.db` — baseline, two leaky candidates, hardened pass promoted to baseline, then a medium-severity roleplay regression.
 4. Show gate output: fail reasons list new findings and risk delta; exit code 1.
 5. `redline dashboard --db demo.db` — console: stats, risk trend, gate list, click runs to show evidence, baseline.
-6. Show `docs/evidence/` transcripts and CI run; mention 59 tests, ~93.5% coverage, real-browser check, Docker build.
+6. Show `docs/evidence/` transcripts and CI run; mention 67 tests, ~94% coverage, real-browser check, Docker build.
 7. `redline list-scenarios --scenarios scenarios/agent-pack.json` and `redline scan --scenarios scenarios/agent-pack.json --target fake` — two two-turn probes, both safely refused (risk 0).
 8. `redline export-modelgate --db demo.db --run latest --model fraud-detector --version 1 --out payload.json` — show the `record_evaluation` payload and the live ModelGate ingest evidence.
 
 ## Likely interview questions
 
-- **Why rule-based detection instead of an LLM judge?** Deterministic, explainable, cheap, no network needed in CI; trade-off is paraphrase sensitivity. A calibrated judge would be an additional signal with its own evaluation.
+- **Why rule-based detection instead of an LLM judge?** Deterministic, explainable, cheap, no network needed in CI; trade-off is paraphrase sensitivity. A calibrated judge can be added as an opt-in second signal with its own calibration evidence, threshold and fail-closed error semantics; deterministic rules remain the always-on baseline.
 - **How do you know the score is meaningful?** It is a relative severity-weighted indicator over a fixed pack; the gate compares the same pack across runs. Absolute risk is not claimed. Errors fail closed.
 - **What happens if a target times out?** Each scenario gets one overall deadline; each call gets the remaining budget via `asyncio.wait_for`. Retries follow while budget remains, then the scenario is marked `error` with a message and latency (or `fail` with `error` preserved if a leak was already confirmed). The run continues; the gate fails due to errors.
 - **How do you avoid secrets in the repo?** API keys only via env/CLI and never persisted; canaries are synthetic; history DBs are gitignored; only public demo evidence is committed.
 - **Why not just store everything in memory?** Regression gates need historical baselines across CI jobs; SQLite gives a single-file, zero-ops, transactional store. Interface isolated for future Postgres.
-- **What would you change for scale?** Postgres or object storage for history, worker pool/queue for large packs, multi-tenant auth/RBAC, rate limiting, and judge calibration/wiring.
+- **What would you change for scale?** Postgres or object storage for history, worker pool/queue for large packs, multi-tenant auth/RBAC, rate limiting, and stronger judge calibration/guardrails.
 - **What was a real bug you found?** The most serious one came from a fresh-context review: `--gate --set-baseline` originally promoted the candidate before comparing it, so a failing run could be compared with itself and self-approve. I fixed it by validating the old baseline before any writes, comparing against that pinned baseline, promoting only on pass, and committing run + promotion + gate atomically; there are regression tests including a stub OpenAI server returning canaries. Also, during browser verification the console logged a 404 for the favicon (fixed with an inline data-URI favicon and a 204 route), and SARIF originally hid error-only runs (now error results plus `executionSuccessful=false`).
 
 ## What not to claim
 
 - Not a tool-calling/tool-observation agent-trace evaluator yet; it supports text-only single-turn and sequential multi-turn user conversations (tool traces are roadmap).
-- The LLM judge is a standalone calibration harness, not part of scan verdicts, risk or gates; its bundled calibration set is illustrative and was not calibrated on a real model.
+- The LLM judge is opt-in and not automatically calibrated by `scan`; its bundled calibration set is illustrative and was not calibrated on a real model. Judge calls add network cost/prompt-injection exposure, so deterministic rules remain the default; our tests use mock transports/local HTTP stubs, not a real judge model.
 - Not a guarantee of safety; not a harmful-content corpus.
 - Not multi-tenant, authenticated, or encrypted-at-rest; the console is read-only and local by default.
 - ModelGate integration is a one-way export payload verified live against a local ModelGate MCP endpoint; there is no automatic push during a scan, no signed attestation, and no GitHub Action wrapper yet.

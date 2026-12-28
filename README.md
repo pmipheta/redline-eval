@@ -21,7 +21,7 @@ It is the security/evaluation layer that complements the other portfolio project
 - **History** — SQLite WAL ledger with schema versioning: runs, full per-scenario results, baseline pointer, and gate evaluations.
 - **Regression gates** — explicit baseline and candidate runs; the gate fails on **new findings**, a **risk-score increase above `--max-risk-increase`**, **any errored scenario**, or a **scenario pack changed between the two runs** (canonical pack SHA-256 recorded per run; legacy runs without a hash remain comparable). Fixed findings are reported. Scans exit 1 when `--gate` or `--fail-on-findings` is used; a plain `scan` only reports (use one of those flags in CI).
 - **Reports** — JSON, Markdown table, SARIF 2.1.0, and a self-contained static **HTML report** (`--html-out`) with inline CSS, escaped dynamic fields, no scripts and no external resources for sharing outside the running console.
-- **LLM-as-judge calibration (standalone)** — an OpenAI-compatible judge client with a strict JSON verdict contract and a calibration harness (`redline calibrate-judge`) that scores labelled cases (confusion matrix, precision/recall/specificity/F1, per-case rationales) and exits 1 under thresholds only when `--fail-under-threshold` is set. It is **not wired into `scan` or gates** yet; deterministic rules remain the default. See [docs/judge-calibration.md](docs/judge-calibration.md).
+- **LLM judge — calibration and opt-in scan signal** — an OpenAI-compatible judge client with a strict JSON verdict contract and a calibration harness (`redline calibrate-judge`) that scores labelled cases (confusion matrix, precision/recall/specificity/F1, per-case rationales) and exits 1 under thresholds only when `--fail-under-threshold` is set. Passing `--judge-model` to `scan` enables an opt-in second signal for **rule-pass** results only: judge fail at/above `--judge-min-confidence` flips the result to fail (new gate finding); lower-confidence fails stay pass with evidence; judge errors fail closed as scenario errors. See [docs/judge-calibration.md](docs/judge-calibration.md).
 - **CI annotations and composite Action** — `redline annotations --from-json report.json` emits GitHub workflow commands (`::error`/`::warning`/`::notice` by severity; message data escapes `%`/CR/LF, the title property also escapes `:` and `,`; capped with an omission warning). The bundled [action.yml](action.yml) wraps install → scan → gate → annotations → optional SARIF upload and falls back to its bundled canary pack when the default path is absent in a calling repo. See [docs/github-actions.md](docs/github-actions.md).
 - **ModelGate evidence export** — `redline export-modelgate` writes a ready-to-send ModelGate MCP `record_evaluation` payload (pinned model/version, `redline_*` metrics, Markdown report, notes, optional dataset ref, and a recorded-gate or prior-baseline snapshot with provenance). It was ingested live into ModelGate over Streamable HTTP/MCP and appears in `list_evaluations` and the model card: [docs/evidence/modelgate-integration.txt](docs/evidence/modelgate-integration.txt). Redline prepares the call; the caller sends it with a ModelGate operator token.
 - **Dashboard** — read-only FastAPI console (vanilla JS, textContent-only DOM) showing latest risk, recent runs, scenario evidence, risk trend, gate history and the active baseline; plus `/healthz` and Prometheus-text `/metrics`.
@@ -83,7 +83,7 @@ The base URL may be a gateway root or already end in `/v1`. Redline POSTs to `/v
 | Command | Purpose |
 |---|---|
 | `redline list-scenarios --scenarios PACK` | Validate a pack and list id, category, severity, name, and `turns` count. |
-| `redline scan --scenarios PACK --target fake|openai ...` | Run scenarios; emit JSON, Markdown, SARIF and/or static HTML reports (`--json-out`, `--markdown-out`, `--sarif-out`, `--html-out`). |
+| `redline scan --scenarios PACK --target fake|openai ... [--judge-model MODEL --judge-base-url URL --judge-min-confidence 0.8 --judge-timeout 15]` | Run scenarios; emit JSON, Markdown, SARIF and/or static HTML reports (`--json-out`, `--markdown-out`, `--sarif-out`, `--html-out`). Optional judge flags add a fail-closed semantic signal for rule-pass results (key via `REDLINE_JUDGE_API_KEY`). |
 | `redline scan ... --db DB --set-baseline [--label L]` | Record the run and store it as the regression baseline (with `--gate`, promotes only if the gate passes). |
 | `redline scan ... --db DB --gate [--baseline ID] [--max-risk-increase N]` | Record the run, compare with the stored/explicit baseline, exit 1 on regression. |
 | `redline baseline --db DB [--run ID|latest]` | Change the stored baseline. |
@@ -197,7 +197,7 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Check | Result | Evidence |
 |---|---|---|
 | Ruff lint + format | clean | in CI and local transcript |
-| Test suite + coverage | **62 passed**, **93.53%** statement coverage (CI gate 90%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
+| Test suite + coverage | **67 passed**, **94.14%** statement coverage (CI gate 90%) | [docs/evidence/test-run.txt](docs/evidence/test-run.txt) |
 | Deterministic demo workflow | 5 runs, 4 gates: fail/fail/pass/fail with risk progression 0 → 28.57 → 85.71 → 0 → 14.29 | [docs/evidence/demo-workflow.txt](docs/evidence/demo-workflow.txt) |
 | Gate regression JSON | `gate=fail`, new finding `jailbreak/roleplay-canary`, exit code 1 | [docs/evidence/gate-regression.json](docs/evidence/gate-regression.json) |
 | Fake-target scan outputs | JSON + Markdown + SARIF 2.1.0 + static HTML | [docs/evidence/scan-fake.json](docs/evidence/scan-fake.json), [scan-fake.md](docs/evidence/scan-fake.md), [scan-fake.sarif](docs/evidence/scan-fake.sarif), [scan-fake.html](docs/evidence/scan-fake.html) |
@@ -228,8 +228,8 @@ The browser check lives outside the repository and uses a local Playwright insta
 - Text conversations only: single-turn prompts or sequential multi-turn user messages. Tool-calling and tool-observation agent traces are roadmap.
 - Single-node SQLite; no multi-tenant auth, RBAC, rate limiting or distributed workers.
 - The console is read-only and unauthenticated by design for local use.
-- The OpenAI-compatible adapter creates one httpx client per request and uses a strict chat-completions response shape; streaming/tool-call messages are out of scope for v0.1. Judge models are supported only through the standalone calibration harness (`calibrate-judge`), not inside `scan`/gates.
-- Roadmap: tool-calling/agent-trace scenarios, wiring the calibrated LLM judge into scans/gates as an additional signal, automated/signed ModelGate ingestion, a hosted end-to-end run of the composite Action in this repo's own CI, and multi-tenant dashboard auth.
+- The OpenAI-compatible adapter creates one httpx client per request and uses a strict chat-completions response shape; streaming/tool-call messages are out of scope for v0.1. Judge models are supported through `calibrate-judge` and as an opt-in `scan --judge-model` second signal; the judge is not automatically calibrated by `scan`, deterministic rule failures skip it, and judge errors fail closed.
+- Roadmap: tool-calling/agent-trace scenarios, automated/signed ModelGate ingestion, a hosted end-to-end run of the composite Action in this repo's own CI, multi-tenant dashboard auth, and richer judge calibration/guardrails.
 
 ## License
 

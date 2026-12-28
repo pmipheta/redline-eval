@@ -115,4 +115,4 @@ Weights are relative; risk is the failed share of the **evaluated** pack weight.
 
 ## Roadmap for richer scenarios
 
-Tool-calling/tool-observation agent traces and wiring a calibrated LLM judge into scans/gates are planned. Scenario pack content hashing is implemented (`pack_sha256` in every run/report and gate mismatch detection). Keep the deterministic canary and multi-turn packs as the always-on CI baseline.
+Tool-calling/tool-observation agent traces are planned. Scenario pack content hashing is implemented (`pack_sha256` in every run/report and gate mismatch detection); a calibrated LLM judge is available as an opt-in scan second signal (`--judge-model`) after calibration with `calibrate-judge`. Keep the deterministic canary, agent and extended packs as the always-on CI baseline.
