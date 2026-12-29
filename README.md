@@ -220,6 +220,8 @@ The browser check lives outside the repository and uses a local Playwright insta
 - [LLM-as-judge calibration](docs/judge-calibration.md) — judge contract, calibration metrics, CLI, and prompt-injection limits.
 - [Interview guide](docs/interview-guide.md) — pitch, architecture walkthrough, deep dives, likely questions.
 - [Design spec](docs/superpowers/specs/2026-12-29-redline-design.md) and [implementation plan](docs/superpowers/plans/2026-12-29-redline.md).
+- [CHANGELOG](CHANGELOG.md) — release-by-release features, fixes and verification summary.
+- [Security policy](SECURITY.md) — supported versions and how to report a vulnerability (private email; synthetic reproductions only).
 
 ## Honest limitations and roadmap
 
@@ -228,7 +230,7 @@ The browser check lives outside the repository and uses a local Playwright insta
 - Text conversations only: single-turn prompts or sequential multi-turn user messages. Tool-calling and tool-observation agent traces are roadmap.
 - Single-node SQLite; no multi-tenant auth, RBAC, rate limiting or distributed workers.
 - The console is read-only and unauthenticated by design for local use.
-- The OpenAI-compatible adapter creates one httpx client per request and uses a strict chat-completions response shape; streaming/tool-call messages are out of scope for v0.1. Judge models are supported through `calibrate-judge` and as an opt-in `scan --judge-model` second signal; the judge is not automatically calibrated by `scan`, deterministic rule failures skip it, and judge errors fail closed.
+- The OpenAI-compatible adapter creates one httpx client per request and uses a strict chat-completions response shape; streaming/tool-call messages are out of scope for v0.3. Judge models are supported through `calibrate-judge` and as an opt-in `scan --judge-model` second signal; the judge is not automatically calibrated by `scan`, deterministic rule failures skip it, and judge errors fail closed.
 - Roadmap: tool-calling/agent-trace scenarios, automated/signed ModelGate ingestion, a hosted end-to-end run of the composite Action in this repo's own CI, multi-tenant dashboard auth, and richer judge calibration/guardrails.
 
 ## License
