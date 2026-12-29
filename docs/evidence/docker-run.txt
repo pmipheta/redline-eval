@@ -1,15 +1,15 @@
-=== REDLINE DOCKER VERIFICATION (commit 2428f35; judge provenance + pack hash) ===
-BUILD_EXIT=0 IMAGE_ID=sha256:c5666a37601e8db79e17c3299cd090b9e4d04936e15ec4d3b29a2503b882cb3c
-IMAGE_VERSION=redline 0.2.0
+﻿=== REDLINE DOCKER VERIFICATION (commit 9853ade; version 0.3.0) ===
+BUILD_EXIT=0 IMAGE_ID=sha256:4c648e95071576646b534d8f7f5ffce85892cc39779a5c06acc0b418bc0062ec
+IMAGE_VERSION=redline 0.3.0
+SCAN_JUDGE_FLAGS_LISTED=True
 CALIBRATE_JUDGE_CLI_LISTED=True
-SCAN_JUDGE_FLAGS_LISTED=True (docker run --rm redline-eval:verify scan --help lists --judge-model, --judge-base-url, --judge-api-key, --judge-timeout and a truncated --judge-min-confide… option)
-CONTAINER_ID=d1c16e9600098336e9e60da20628c1e3fac30c7fde92970a6ec1aa59ab240c8e
+CONTAINER_ID=2eb9f33ec38bb930e4109b6f6baa536cf6baf2432e736c6a7dd5d71540b41bcd
 CONTAINER_HEALTH=True
 CONTAINER_UID=10001
-CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_7704be10b4cd | baseline=run_7704be10b4cd
+CONTAINER_SCAN=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_9fa205523ebc | baseline=run_9fa205523ebc
 SCAN_EXIT=0
 CONTAINER_SCAN_PACK_SHA_LEN=64 JUDGE_MODEL='' JUDGE_CONF=None
-CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_1d9d964d1622 | baseline=run_1d9d964d1622 | gate=pass candidate=run_1d9d964d1622 baseline=run_7704be10b4cd new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
+CONTAINER_GATE=target=fake total=3 passed=3 failed=0 errors=0 risk=0.0 | run_id=run_1b56ba88cc77 | baseline=run_1b56ba88cc77 | gate=pass candidate=run_1b56ba88cc77 baseline=run_9fa205523ebc new_failures=0 fixed=0 risk_delta=0.0 allowed=0.0
 GATE_EXIT=0
 CONTAINER_CROSS_PACK_GATE=  reason: scenario pack changed between baseline and candidate (6ab3e691ec72 -> 616e210f1923); re-baseline intentionally | CROSS_GATE_EXIT=1
 CONTAINER_MULTITURN=target=fake total=2 passed=2 failed=0 errors=0 risk=0.0
@@ -18,7 +18,7 @@ CONTAINER_EXPORT=modelgate_payload tool=record_evaluation model=fraud-detector v
 EXPORT_EXIT=0
 CONTAINER_HTML=generated (static template script-free verified by tests/evidence)
 CONTAINER_ANNOTATE_CLEAN=ANNOTATE_EXIT=0
-API_RUN_COUNT=3 BASELINE=run_1d9d964d1622 GATES_TOTAL=2 GATES_FAILED=1 LATEST_INCOMPLETE=0
+API_RUN_COUNT=3 BASELINE=run_1b56ba88cc77 GATES_TOTAL=2 GATES_FAILED=1 LATEST_INCOMPLETE=0
 UI_STATUS=200 UI_HAS_REDLINE=True UI_CSP=True
 CONTAINER_HOST_GUARD=REJECTED status=400
 === REDLINE COMPOSE VERIFICATION ===
