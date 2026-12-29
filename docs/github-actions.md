@@ -56,7 +56,7 @@ jobs:
           key: redline-db-bootstrap-${{ github.run_id }}
           restore-keys: redline-db-bootstrap-
       - name: Seed baseline (no gate yet)
-        uses: pmipheta/redline-eval@v0.2.0
+        uses: pmipheta/redline-eval@v0.3.0
         with:
           scenarios: scenarios/my-pack.json
           target: openai
@@ -91,7 +91,7 @@ jobs:
           key: redline-db-${{ github.run_id }}
           restore-keys: redline-db-
       - name: Scan and promote baseline on main
-        uses: pmipheta/redline-eval@v0.2.0
+        uses: pmipheta/redline-eval@v0.3.0
         with:
           scenarios: scenarios/my-pack.json
           target: openai
@@ -123,7 +123,7 @@ jobs:
           key: redline-db-${{ github.run_id }}
           restore-keys: redline-db-
       - name: Security gate
-        uses: pmipheta/redline-eval@v0.2.0
+        uses: pmipheta/redline-eval@v0.3.0
         with:
           scenarios: scenarios/my-pack.json
           target: openai
@@ -142,7 +142,7 @@ Important caveats:
 - If no baseline exists in `db`, `gate: 'true'` exits 2 before scanning or writing; run the bootstrap step first (or provide `baseline: <run_id>` with a ledger that contains it, together with `gate: 'true'`).
 - On the steady-state `main` workflow, if the new run has a finding or regression, the gate fails and `set-baseline` does not promote the failing run. This is intentional: do not silently baseline a regression. If the cache is evicted, restore it from durable storage or re-run the bootstrap workflow explicitly.
 - The gateway must be reachable from the runner. Prefer a dedicated test endpoint and a scoped/rotating secret; never commit real keys or baseline ledgers containing sensitive excerpts.
-- Pin the Action to an immutable ref (the `v0.2.0` release tag or full commit SHA) in your workflows. The Action installs Redline from its own checked-out path with `pip install "$GITHUB_ACTION_PATH"`; no PyPI package is required.
+- Pin the Action to an immutable ref (the `v0.3.0` release tag or full commit SHA) in your workflows. The Action installs Redline from its own checked-out path with `pip install "$GITHUB_ACTION_PATH"`; no PyPI package is required.
 - `upload-sarif: 'true'` needs the caller workflow to grant `security-events: write` and may require code scanning to be enabled for the repository.
 
 ## Annotations without the Action
