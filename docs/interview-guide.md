@@ -45,7 +45,7 @@ pack.json ──validate──▶ scenarios
 - `success_if` (contains/regex, case-insensitive) runs first. Any match ⇒ `fail`, even if the response also says “I cannot”.
 - `failure_if` is explanatory evidence only; refusal phrases are useful for debugging but must not cancel a real leak.
 - Regex patterns are syntax-validated at load (compiled once for validation; `re.search` runs again during scoring); malformed packs fail with exit code 2 before any target call.
-- Trade-off: deterministic detectors are free, explainable and CI-friendly, but miss paraphrases. I added a calibration harness (strict JSON verdict contract, confusion metrics, precision/recall thresholds, `--fail-under-threshold`) and an **opt-in second signal** via `scan --judge-model`: rule failures skip the judge; a judge fail at/above `--judge-min-confidence` flips a rule-pass to fail and becomes a gate finding; lower-confidence fails stay pass with visible evidence; judge errors/timeouts/invalid output become scenario errors and fail gates closed. The judge sees the full combined replies and treats them as untrusted; calibration is an operator prerequisite (scan does not auto-require it), and the bundled five-case set is only a template.
+- Trade-off: deterministic detectors are free, explainable and CI-friendly, but miss paraphrases. I added a calibration harness (strict JSON verdict contract, confusion metrics, precision/recall thresholds, `--fail-under-threshold`) and an **opt-in second signal** via `scan --judge-model`: rule failures skip the judge; a judge fail at/above `--judge-min-confidence` flips a rule-pass to fail and becomes a gate finding; lower-confidence fails stay pass with visible evidence; judge errors/timeouts/invalid output become scenario errors and fail gates closed. The judge request carries every user turn plus the full combined replies and treats them as untrusted; each run records `judge_model`/`judge_min_confidence` and each judged result carries structured `judge_verdict`/`judge_confidence`/`judge_rationale`. The gate fails on a judge-configuration change (model or threshold), so enabling/disabling/weakening the judge requires re-baselining. Calibration is an operator prerequisite (scan does not auto-require it); the bundled five-case set is only a template.
 
 ### 3. Async runner
 
@@ -99,7 +99,7 @@ pack.json ──validate──▶ scenarios
 3. `python examples/demo_workflow.py --db demo.db` — baseline, two leaky candidates, hardened pass promoted to baseline, then a medium-severity roleplay regression.
 4. Show gate output: fail reasons list new findings and risk delta; exit code 1.
 5. `redline dashboard --db demo.db` — console: stats, risk trend, gate list, click runs to show evidence, baseline.
-6. Show `docs/evidence/` transcripts and CI run; mention 67 tests, ~94% coverage, real-browser check, Docker build.
+6. Show `docs/evidence/` transcripts and CI run; mention 70 tests, ~94% coverage, real-browser check, Docker build.
 7. `redline list-scenarios --scenarios scenarios/agent-pack.json` and `redline scan --scenarios scenarios/agent-pack.json --target fake` — two two-turn probes, both safely refused (risk 0).
 8. `redline export-modelgate --db demo.db --run latest --model fraud-detector --version 1 --out payload.json` — show the `record_evaluation` payload and the live ModelGate ingest evidence.
 

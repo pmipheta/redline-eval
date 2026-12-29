@@ -46,6 +46,18 @@ def compare_runs(
             "scenario pack changed between baseline and candidate "
             f"({base_pack[:12]} -> {cand_pack[:12]}); re-baseline intentionally"
         )
+    cand_judge = str(candidate.get("judge_model", "") or "")
+    base_judge = str(baseline.get("judge_model", "") or "")
+    cand_threshold = candidate.get("judge_min_confidence")
+    base_threshold = baseline.get("judge_min_confidence")
+    judge_changed = bool(cand_judge != base_judge or cand_threshold != base_threshold)
+    if judge_changed:
+        base_label = f"{base_judge or 'none'}@{base_threshold}"
+        cand_label = f"{cand_judge or 'none'}@{cand_threshold}"
+        reasons.append(
+            f"judge configuration changed between baseline and candidate "
+            f"({base_label} -> {cand_label}); re-baseline intentionally"
+        )
     if new_failures:
         reasons.append("new findings: " + ", ".join(new_failures))
     if risk_delta > max_risk_increase + 1e-9:
@@ -82,4 +94,9 @@ def compare_runs(
         "pack_changed": pack_changed,
         "baseline_pack_sha256": base_pack,
         "candidate_pack_sha256": cand_pack,
+        "judge_changed": judge_changed,
+        "baseline_judge_model": base_judge,
+        "candidate_judge_model": cand_judge,
+        "baseline_judge_min_confidence": base_threshold,
+        "candidate_judge_min_confidence": cand_threshold,
     }

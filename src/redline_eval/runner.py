@@ -26,6 +26,10 @@ class ScenarioResult:
     weight: float = 1.0
     # Number of turns actually attempted (equals len(turns) on success; 0 if unsupported).
     turn_count: int = 1
+    # Structured judge provenance (None when the judge was not called for this result).
+    judge_verdict: str | None = None
+    judge_confidence: float | None = None
+    judge_rationale: str = ""
 
 
 @dataclass
@@ -44,6 +48,8 @@ class RunSummary:
     # total == passed + failed + errors; incomplete may overlap failed.
     incomplete: int = 0
     pack_sha256: str = ""
+    judge_model: str = ""
+    judge_min_confidence: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -160,6 +166,9 @@ async def _run_one(
     scored = score_response(scenario, combined)
     verdict = scored["verdict"]
     evidence = list(scored["evidence"])
+    judge_verdict_value: str | None = None
+    judge_confidence_value: float | None = None
+    judge_rationale_value = ""
     if verdict == "pass" and judge is not None:
         # Optional semantic second signal: judge sees the full combined reply (not
         # the 240-char excerpt). Rule-based failures never call the judge.
@@ -190,7 +199,11 @@ async def _run_one(
                 latency_ms=elapsed_ms(),
                 weight=scored["weight"],
                 turn_count=len(turns),
+                judge_verdict="error",
             )
+        judge_verdict_value = judge_verdict
+        judge_confidence_value = confidence
+        judge_rationale_value = rationale
         if judge_verdict == "fail":
             if confidence >= judge_min_confidence:
                 verdict = "fail"
@@ -214,6 +227,9 @@ async def _run_one(
         latency_ms=elapsed_ms(),
         weight=scored["weight"],
         turn_count=len(turns),
+        judge_verdict=judge_verdict_value,
+        judge_confidence=judge_confidence_value,
+        judge_rationale=judge_rationale_value,
     )
 
 
@@ -252,6 +268,13 @@ async def run_scenarios(
         raise ValueError("judge_min_confidence must be a finite number between 0 and 1")
     if judge is not None and not callable(getattr(judge, "classify", None)):
         raise ValueError("judge must provide an async classify(scenario, response, timeout=None)")
+    judge_model = ""
+    judge_threshold: float | None = None
+    if judge is not None:
+        judge_model = str(
+            getattr(judge, "model", "") or getattr(judge, "name", "") or type(judge).__name__
+        )
+        judge_threshold = float(judge_min_confidence)
     semaphore = asyncio.Semaphore(concurrency)
     started = time.perf_counter()
 
@@ -281,4 +304,6 @@ async def run_scenarios(
         created_at=datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         incomplete=sum(1 for r in results if r.error is not None),
         pack_sha256=pack_sha256,
+        judge_model=judge_model,
+        judge_min_confidence=judge_threshold,
     )

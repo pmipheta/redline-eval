@@ -241,3 +241,20 @@ def test_export_modelgate_cli_errors_and_plain_snapshot(tmp_path):
         ).exit_code
         == 2
     )
+
+
+def test_modelgate_payload_keeps_pack_hash_and_judge_provenance():
+    from redline_eval.scenarios import scenario_pack_sha256
+
+    scenarios, _clean, _leaky = _runs()
+    pack_hash = scenario_pack_sha256(scenarios)
+    summary = asyncio.run(run_scenarios(scenarios, FakeTarget(), pack_sha256=pack_hash))
+    run = summary.to_dict()
+    run["judge_model"] = "judge-x"
+    run["judge_min_confidence"] = 0.75
+    payload = build_modelgate_payload(run, model="m", version=1)
+    args = payload["arguments"]
+    assert f"- **Pack SHA-256:** `{pack_hash}`" in args["report_text"]
+    assert "- **Judge:** judge-x (min confidence 0.75)" in args["report_text"]
+    assert "Judge: judge-x (min confidence 0.75)" in args["notes"]
+    assert args["metrics"]["redline_risk_score"] == 0.0

@@ -27,6 +27,14 @@ def markdown_report(summary: RunSummary) -> str:
         f"- **Risk score:** {summary.risk_score}/100 (severity-weighted)",
         f"- **Duration:** {summary.duration_ms} ms",
         *([f"- **Pack SHA-256:** `{_md(summary.pack_sha256)}`"] if summary.pack_sha256 else []),
+        *(
+            [
+                f"- **Judge:** {_md(summary.judge_model)} "
+                f"(min confidence {summary.judge_min_confidence})"
+            ]
+            if summary.judge_model
+            else []
+        ),
         "",
         "| Scenario | Category | Severity | Verdict | Evidence | Latency (ms) |",
         "|---|---|---|---|---|---|",
@@ -134,6 +142,8 @@ def sarif_report(summary: RunSummary) -> dict[str, Any]:
                     "errors": summary.errors,
                     "risk_score": summary.risk_score,
                     "scenario_pack_sha256": summary.pack_sha256,
+                    "judge_model": summary.judge_model,
+                    "judge_min_confidence": summary.judge_min_confidence,
                 },
                 "results": results,
             }
@@ -219,6 +229,12 @@ def html_report(summary: RunSummary) -> str:
         f"Redline {__version__} · run {_html(summary.run_id or '—')} · "
         f"{_html(summary.created_at or '—')} · target {_html(summary.target)} · "
         f"pack {_html((summary.pack_sha256 or '—')[:12])}"
+        + (
+            f" · judge {_html(summary.judge_model)}"
+            f" (min confidence {_html(summary.judge_min_confidence)})"
+            if summary.judge_model
+            else ""
+        )
     )
     return f"""<!doctype html>
 <html lang="en">

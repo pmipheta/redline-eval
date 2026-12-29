@@ -30,6 +30,9 @@ def _summary_from_run(run: dict[str, Any]) -> RunSummary:
         run_id=str(run.get("run_id", "")),
         created_at=str(run.get("created_at", "")),
         incomplete=int(run.get("incomplete", run.get("errors", 0))),
+        pack_sha256=str(run.get("pack_sha256", "") or ""),
+        judge_model=str(run.get("judge_model", "") or ""),
+        judge_min_confidence=run.get("judge_min_confidence"),
     )
 
 
@@ -105,6 +108,11 @@ def build_modelgate_payload(
         f"{summary.errors} errors, {summary.incomplete} incomplete; "
         f"risk {summary.risk_score}/100). "
         "Synthetic canary scenarios only; evidence is self-reported by Redline."
+        + (
+            f" Judge: {summary.judge_model} (min confidence {summary.judge_min_confidence})."
+            if summary.judge_model
+            else ""
+        )
     )
     arguments: dict[str, Any] = {
         "model": model.strip(),
