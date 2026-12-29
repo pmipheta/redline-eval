@@ -208,6 +208,7 @@ All commands were run on Windows PowerShell with Python 3.12.14 and are reproduc
 | Docker image | built from repo; runs as uid 10001; `version`, `/healthz`, scan/set-baseline and gated scan inside container, API/UI/metrics checks | [docs/evidence/docker-run.txt](docs/evidence/docker-run.txt) |
 | Docker Compose | `docker compose up -d --build` -> healthy on `127.0.0.1:8765` -> `docker compose down -v` | [docs/evidence/docker-run.txt](docs/evidence/docker-run.txt) |
 | GitHub Actions CI | lint, format, tests/coverage, Docker build on `main` | [workflow runs](https://github.com/pmipheta/redline-eval/actions) |
+| Cross-project final audit | ModelGate MCP at `aad2116` / v0.1.0 release, CI success, 42 passed + 1 skipped; Redline at `dad05f9` / v0.3.0 release, CI success, 70 passed / 94.28%; tailored resume 1 page / 9 links | [docs/evidence/final-audit.txt](docs/evidence/final-audit.txt) |
 
 The browser check lives outside the repository and uses a local Playwright installation; the committed screenshot and evidence text are outputs of that run. Unit/API tests do not make real network calls: the OpenAI-compatible adapter is exercised with `httpx.MockTransport`.
 

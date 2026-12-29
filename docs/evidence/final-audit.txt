@@ -1,0 +1,62 @@
+Redline — final cross-project audit
+Audit timestamp: 2026-12-29 07:18 +07:00 (Asia/Bangkok)
+Scope: ModelGate MCP (first project), Redline (next project), tailored AI/ML resume.
+All commands were run locally from the workspace; GitHub state read through the REST API.
+Line endings between the Windows working tree and GitHub fresh clones differ on text files
+(core.autocrlf=true) but content matches after EOL normalisation (git blobs identical).
+
+=== ModelGate MCP (https://github.com/pmipheta/modelgate-mcp) ===
+Local main HEAD      : aad2116f5a9c2b795014682933b09060e44c89b2
+Origin main          : aad2116f5a9c2b795014682933b09060e44c89b2
+GitHub default/main  : main / aad2116f5a9c2b795014682933b09060e44c89b2
+Working tree         : clean
+GitHub CI (main)     : completed success
+Release              : v0.1.0 (not draft) -> https://github.com/pmipheta/modelgate-mcp/releases/tag/v0.1.0
+Tags on origin       : v0.1.0
+Local test run       : 42 passed, 1 skipped (Windows symlink unavailable), coverage 87.49%
+Independent review   : one fresh-context review; all 8 Important findings fixed with regression tests
+Verification passes  : three complete (local suite/integration; fresh GitHub clone; Docker runtime + live CI)
+                        logs: .work/modelgate-verify/pass1.txt, pass2.txt, pass3.txt (outside repo)
+Evidence in repo     : docs/evidence/test-run.txt, integration-tests.txt, dashboard-browser-check.txt,
+                       demo-workflow.txt, docs/images/control-room.png
+
+=== Redline (https://github.com/pmipheta/redline-eval) ===
+Audited main code/docs commit (before this audit file): dad05f9423b8f0034b60f11719dd8ccedcfb941f
+Local main           : dad05f9423b8f0034b60f11719dd8ccedcfb941f (= origin/main = GitHub main at audit time)
+Working tree         : clean
+GitHub CI (main)     : completed success (test + docker jobs)
+Releases (not draft) : v0.3.0 (667fb45), v0.2.0 (fd812bd), v0.1.0 (ce6f6ed)
+                       https://github.com/pmipheta/redline-eval/releases
+Tags on origin       : v0.1.0, v0.2.0, v0.3.0
+Local test run       : 70 passed, 94.28% coverage (CI gate 90%), ruff check + format clean
+Fresh clone checks   : tracked files content-identical after EOL normalisation; 70 passed on fresh clone
+                       of the v0.3.0 release tag; README claims/evidence check true; no long token-like strings
+Docker/Compose       : image redline 0.3.0 built from commit 9853ade; container smoke (scan, gate/promote,
+                       cross-pack gate failure, multi-turn, export-modelgate, HTML report, annotations,
+                       console/API/Host guard, uid 10001) and Compose healthy/cleanup recorded in
+                       docs/evidence/docker-run.txt
+Live ModelGate ingest: evaluator redline 0.3.0, run evaluated with recorded failing gate (risk 14.29,
+                       gate_passed=0, gate_source=1); accepted by ModelGate MCP over HTTP, listed in
+                       list_evaluations, present in the model card; docs/evidence/modelgate-integration.txt
+Review history       : multiple fresh-context read-only reviews; no unresolved Critical/Important findings
+                       (critical self-approval promotion bug, SARIF error visibility, numeric validation,
+                       multi-turn leak preservation/deadline/preflight, export self-baseline, judge user
+                       turns/provenance, annotation/Action docs and ModelGate provenance were fixed)
+Test evidence        : docs/evidence/test-run.txt (70 passed, 94.28%)
+Release history      : CHANGELOG.md
+Security policy      : SECURITY.md and docs/security.md
+
+=== Tailored AI/ML resume (local deliverable, not a git repository) ===
+Source               : resume_fixed/my_resume_ml_ai_new.tex
+PDF                  : resume_fixed/my_resume_ml_ai_new.pdf (37,230 bytes; Tectonic 0.17.0 compile clean)
+Pages                : 1
+Links                : 9 (including github.com/pmipheta/modelgate-mcp and github.com/pmipheta/redline-eval)
+Layout               : 0 overfull boxes; rendered preview in .work/resume_ml_ai_new.png
+Content check        : contains "ModelGate MCP", "Redline", "70 tests, 94.3% coverage"
+Original preserved   : resume_fixed/my_resume_ml_ai_fixed.pdf / .tex unchanged
+Resume additions     : ModelGate MCP and Redline replace Loan Repayment Prediction in this tailored version
+                       only; Fraud Lens, LLM Inference Gateway and AskData Local retained with minor wording trims.
+
+=== Runtime hygiene ===
+No ModelGate/Redline/uvicorn/tectonic processes remain running; temporary ModelGate integration and
+Tectonic build directories under .work are local-only and not committed.
