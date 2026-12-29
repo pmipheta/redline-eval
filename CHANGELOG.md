@@ -29,7 +29,7 @@ All notable changes to Redline are documented here. Versions follow SemVer; rele
 
 ### Added
 - Initial production-oriented Redline release: synthetic single-turn canary pack (prompt injection, jailbreak/roleplay, secret exfiltration), multi-turn agent pack, deterministic `contains_any`/`regex_any` scoring with severity weights, async runner with per-scenario deadline/timeouts/retries/error isolation, scripted/fake/OpenAI-compatible targets.
-- SQLite WAL history, baseline regression gates (new findings, risk increase, errors/incomplete and score-repair semantics), JSON/Markdown/SARIF 2.1.0 reports, read-only FastAPI console with Prometheus metrics, Host allowlist/CSP/security headers.
+- SQLite WAL history, baseline regression gates (new findings, risk increase, errors/incomplete handling and confirmed-leak preservation), JSON/Markdown/SARIF 2.1.0 reports, read-only FastAPI console with Prometheus metrics, Host allowlist/CSP/security headers.
 - ModelGate `record_evaluation` export with recorded-gate or prior-baseline snapshot provenance and self-comparison protection; live ingest through ModelGate MCP over HTTP verified.
 - GitHub workflow annotations + composite Action (bundled-pack fallback, baseline bootstrap docs, YAML + bash script tests); standalone LLM-judge calibration harness (`calibrate-judge`) with strict JSON contract and confusion metrics.
 - Dockerfile (non-root uid 10001, healthcheck), Compose, GitHub Actions CI, verification evidence, architecture/security/scenario/interview docs; anomalies found by independent reviews were fixed with regression tests.
